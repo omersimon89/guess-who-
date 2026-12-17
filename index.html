@@ -199,6 +199,7 @@ async function addFiles(list){
 /* ---------- room (two phones) ---------- */
 let RM=null,DB=null,R=null,offs=[],opp=null,oppKey='',metaSeen=null,loadingDeck=false,capsP=null;
 function caps(){
+  if(!ONC)return loadPeer();
   if(!capsP)capsP=(async()=>{if(!window.claude?.use)return false;
     const to=new Promise(r=>setTimeout(()=>r([null,null]),25000));
     try{[RM,DB]=await Promise.race([Promise.all([window.claude.use('room'),window.claude.use('db')]),to])}catch(e){RM=DB=null}
@@ -206,6 +207,84 @@ function caps(){
   return capsP;
 }
 const newCode=(n=5)=>Array.from({length:n},()=>rnd(AL)).join('');
+
+/* ---------- phone-to-phone link for the website (PeerJS / WebRTC) ---------- */
+const PJS='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+let pjsP=null,livePeer=null,liveOwner=null;
+function loadPeer(){
+  if(window.Peer)return Promise.resolve(true);
+  if(!pjsP)pjsP=new Promise(res=>{const s=document.createElement('script');s.src=PJS;s.onload=()=>res(!!window.Peer);s.onerror=()=>{pjsP=null;s.remove();res(false)};document.head.appendChild(s)});
+  return pjsP;
+}
+const PID=(kind,code)=>`gwhe-${kind}-${code}`;
+function openPeer(id){return new Promise((res,rej)=>{let p;try{p=id?new window.Peer(id):new window.Peer()}catch(e){rej(e);return}
+  const to=setTimeout(()=>{try{p.destroy()}catch(e){}rej(new Error('timeout'))},15000);
+  const err=e=>{clearTimeout(to);p.off('error',err);try{p.destroy()}catch(x){}rej(e)};
+  p.on('error',err);p.on('open',()=>{clearTimeout(to);p.off('error',err);res(p)})})}
+const cleanCard=c=>c&&typeof c.img==='string'&&IMG.test(c.img)?{id:typeof c.id==='string'&&/^[a-z0-9]{1,24}$/.test(c.id)?c.id:uid(),name:String(c.name||'').slice(0,40),img:c.img}:null;
+/* a stand-in for the claude.ai room: the same presence/peers calls over one data connection */
+async function p2pRoom(role,code){
+  const Lp=new Set(),Lc=new Set();let mine={},theirs=null,peer=null,conn=null,dead=false,tm=0;
+  const firePeers=()=>Lp.forEach(f=>f()),fireConn=()=>Lc.forEach(f=>f(api.connected()));
+  const send=m=>{if(conn&&conn.open)try{conn.send(m)}catch(e){}};
+  function attach(c){
+    // host: a different player while one is connected = room full; the same player reconnecting replaces the old link
+    if(role==='h'&&conn&&conn.open&&conn!==c&&conn.peer!==c.peer){c.on('open',()=>{try{c.send({t:'full'})}catch(e){}setTimeout(()=>c.close(),800)});return}
+    if(conn&&conn!==c){const old=conn;conn=null;try{old.close()}catch(e){}}
+    c._t=Date.now();conn=c;
+    c.on('open',()=>{send({t:'p',p:mine});if(role==='h'){const g=G();send({t:'deck',nonce:g.nonce,name:g.deckName,cards:deck.map(({id,name,img})=>({id,name,img}))})}fireConn()});
+    c.on('data',d=>{if(!d||typeof d!=='object')return;
+      if(d.t==='p'&&d.p&&typeof d.p==='object'){theirs=d.p;firePeers()}
+      else if(d.t==='deck'&&role==='g')gotDeck(d);
+      else if(d.t==='full'){const g=G();if(g){g.err='full';render()}}});
+    c.on('close',()=>{if(conn!==c)return;conn=null;theirs=null;firePeers();fireConn();if(role==='g')redial()});
+    c.on('error',()=>{});
+  }
+  function redial(){if(dead)return;clearTimeout(tm);tm=setTimeout(dial,3000)}
+  function dial(){if(dead||!peer||(conn&&conn.open))return;if(peer.disconnected){try{peer.reconnect()}catch(e){}redial();return}
+    if(conn&&Date.now()-conn._t<12000){redial();return} // a link is still being set up: give it time
+    attach(peer.connect(PID('room',code),{reliable:true}));redial()}
+  if(role==='h'){let n=0;for(;;){try{peer=await openPeer(PID('room',code));break}catch(e){if(e?.type!=='unavailable-id'||++n>6)throw e;await new Promise(r=>setTimeout(r,3000))}}
+    peer.on('connection',attach)}
+  else peer=await openPeer(null);
+  peer.on('error',e=>{if(e?.type==='peer-unavailable'){if(conn&&!conn.open)conn=null;const g=G();if(g&&!deck.length&&g.phase==='room'){g.err='notfound';render()}}});
+  peer.on('disconnected',()=>{fireConn();if(!dead)setTimeout(()=>{try{if(!dead&&peer.disconnected)peer.reconnect()}catch(e){}},2000)});
+  peer.on('open',fireConn);
+  const api={
+    presence(p){Object.assign(mine,p);send({t:'p',p:mine});return Promise.resolve()},
+    peers(){return [{sameTab:true,presence:mine},...(theirs?[{sameTab:false,presence:theirs}]:[])]},
+    onPeers(f){Lp.add(f);setTimeout(f);return()=>Lp.delete(f)},
+    onConnection(f){Lc.add(f);setTimeout(()=>f(api.connected()));return()=>Lc.delete(f)},
+    connected(){return !!peer&&!peer.disconnected&&!peer.destroyed&&(role==='h'||!!(conn&&conn.open))},
+    leave(){dead=true;clearTimeout(tm);try{peer.destroy()}catch(e){}return Promise.resolve()}};
+  if(role==='g')dial();
+  return api;
+}
+function gotDeck(d){
+  const g=G();if(!g||g.role!=='g'||deck.length||!Array.isArray(d.cards))return;
+  const list=d.cards.slice(0,MAXC).map(cleanCard).filter(Boolean);if(list.length<4)return;
+  deck=list;g.nonce=String(d.nonce||'').slice(0,24);g.deckName=String(d.name||'').slice(0,60);g.err='';onRoom();render();
+}
+/* live pack transfer: the sender keeps the code screen open, the receiver types the code */
+async function p2pSend(b,d){
+  const code=newCode(6),peer=await openPeer(PID('pack',code));
+  livePeer=peer;liveOwner=d;d.code=code;d.ok='קוד ההעברה מוכן';
+  d.txt='במכשיר השני: פתחו את האתר, ב"החבילות שלי" לחצו "קבלת חבילה בקוד" והקלידו את הקוד. השאירו את המסך הזה פתוח עד שההעברה תסתיים.';
+  peer.on('connection',c=>{
+    c.on('open',()=>{d.txt='מעביר את החבילה…';if(dlg===d)render();try{c.send({t:'pack',name:b.name||'',cards:b.cards.map(({name,img})=>({name,img}))})}catch(e){}});
+    c.on('data',x=>{if(x&&x.t==='got'){d.ok='החבילה הועברה!';d.txt='היא נמצאת עכשיו ב"החבילות שלי" במכשיר השני. אפשר להעביר אותה עם אותו קוד גם למכשיר נוסף, כל עוד המסך הזה פתוח.';if(dlg===d)render()}});
+  });
+}
+async function p2pRecv(code){
+  const peer=await openPeer(null);
+  return new Promise((res,rej)=>{
+    const fin=()=>{clearTimeout(to);setTimeout(()=>{try{peer.destroy()}catch(e){}},1500)};
+    const to=setTimeout(()=>{fin();rej(new Error('notfound'))},25000);
+    peer.on('error',e=>{if(e?.type==='peer-unavailable'){fin();rej(new Error('notfound'))}});
+    const c=peer.connect(PID('pack',code),{reliable:true});
+    c.on('data',x=>{if(x&&x.t==='pack'){try{c.send({t:'got'})}catch(e){}fin();res(x)}});
+  });
+}
 /* packs in shared storage: a meta doc + one doc per card */
 async function uploadPack(base,b,extra,onp){
   const nonce=uid();await DB.doc(base).set({ready:false,nonce,at:Date.now()});
@@ -261,7 +340,7 @@ function onRoom(){
   if(key!==oppKey){oppKey=key;saveState();render()}else pill();
 }
 async function enterRoom(){
-  const g=G();R=await RM.join('gw-'+g.code);
+  const g=G();R=ONC?await RM.join('gw-'+g.code):await p2pRoom(g.role,g.code);
   offs.push(R.onPeers(onRoom,()=>{}),R.onConnection(()=>{pill();onRoom()},()=>{}));
   pub();
 }
@@ -270,9 +349,10 @@ async function hostRoom(b){
   leaveRoom();const g=netG('h',newCode());g.boardId=b.id;g.deckName=b.name;S.g=g;deck=b.cards;S.view='game';saveState();render();
   if(!await caps()){g.err='unavail';render();return}
   try{
-    g.nonce=await uploadPack('rooms/'+g.code,b,{},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'});
-    g.phase='room';await enterRoom();saveState();render();
-  }catch(e){g.err='upload';render()}
+    if(ONC)g.nonce=await uploadPack('rooms/'+g.code,b,{},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'});
+    else g.nonce=uid();
+  }catch(e){g.err='upload';render();return}
+  try{g.phase='room';await enterRoom();saveState();render()}catch(e){g.err='unavail';render()}
 }
 async function joinRoom(code){
   leaveRoom();const g=netG('g',code);S.g=g;deck=[];S.view='game';saveState();render();
@@ -281,13 +361,13 @@ async function joinRoom(code){
 async function resumeGuest(){
   const g=G();if(!await caps()){g.err='unavail';render();return}
   try{
-    await enterRoom();g.phase='room';
-    offs.push(DB.doc('rooms/'+g.code).onSnapshot(s=>{metaSeen=s.exists?s.data():null;checkDeck();render()},()=>{}));
+    g.phase='room';await enterRoom();
+    if(ONC)offs.push(DB.doc('rooms/'+g.code).onSnapshot(s=>{metaSeen=s.exists?s.data():null;checkDeck();render()},()=>{}));
     setTimeout(()=>{if(G()===g&&!deck.length&&!opp){g.err='notfound';render()}},15000);
   }catch(e){g.err='unavail';render()}
 }
 async function checkDeck(){
-  const g=G(),m=metaSeen;if(!g||g.role!=='g'||deck.length||loadingDeck||!m||m.ready!==true)return;
+  const g=G(),m=metaSeen;if(!ONC||!g||g.role!=='g'||deck.length||loadingDeck||!m||m.ready!==true)return;
   if(!opp||!opp.deck||opp.deck!==m.nonce)return;
   loadingDeck=true;
   try{
@@ -336,8 +416,8 @@ async function importFiles(list){
 function tile(b){const imgs=b.cards.slice(0,4);
   return `<button class="tile" data-act="open" data-id="${b.id}"><span class="col4">${[0,1,2,3].map(i=>imgs[i]?`<span style="background-image:url('${esc(imgs[i].img)}')"></span>`:'<span>?</span>').join('')}</span><span class="t"><b>${esc(b.name||'חבילה ללא שם')}</b><span>${b.cards.length} דמויות${CL.list.some(m=>m.pid===b.id)?' · שמורה בחשבון':''}</span></span></button>`}
 function filePanel(){
-  return `<div class="pan" style="margin-top:22px"><div class="bar" style="margin-bottom:6px"><h2 class="grow" style="margin:0">גיבוי והעברה בקובץ</h2><button class="btn sm pri" data-act="pickjson">ייבוא חבילה מקובץ</button><button class="btn sm" data-act="backup" ${boards.some(b=>b.cards.length)?'':'disabled'}>גיבוי כל החבילות</button></div>
-  <p>לא צריך חשבון: שמרו חבילה כקובץ ושלחו אותו לעצמכם או לחבר (וואטסאפ, מייל, דרייב). במכשיר השני לוחצים "ייבוא חבילה מקובץ" ובוחרים את הקובץ, או גוררים אותו לכאן.</p><p class="note" style="margin:0">החבילות שמורות בדפדפן של המכשיר הזה. כדאי לשמור גיבוי לקובץ מדי פעם, כי ניקוי נתוני הדפדפן מוחק אותן.</p></div>`;
+  return `<div class="pan" style="margin-top:22px"><div class="bar" style="margin-bottom:6px"><h2 class="grow" style="margin:0">גיבוי והעברה</h2>${ONC?'':'<button class="btn sm pri" data-act="recvdlg">קבלת חבילה בקוד</button>'}<button class="btn sm" data-act="pickjson">ייבוא חבילה מקובץ</button><button class="btn sm" data-act="backup" ${boards.some(b=>b.cards.length)?'':'disabled'}>גיבוי כל החבילות</button></div>
+  <p>לא צריך חשבון. כדי להעביר חבילה לטלפון אחר: פתחו את החבילה במכשיר שבו היא נמצאת, לחצו "קוד העברה", ובטלפון השני לחצו "קבלת חבילה בקוד". אפשר גם לשמור חבילה כקובץ ולשלוח אותו (וואטסאפ, מייל, דרייב). במכשיר השני לוחצים "ייבוא חבילה מקובץ" ובוחרים את הקובץ, או גוררים אותו לכאן.</p><p class="note" style="margin:0">החבילות שמורות בדפדפן של המכשיר הזה. כדאי לשמור גיבוי לקובץ מדי פעם, כי ניקוי נתוני הדפדפן מוחק אותן.</p></div>`;
 }
 function cloudPanel(){
   if(!ONC)return '';
@@ -353,7 +433,7 @@ function cloudPanel(){
 }
 function homeView(){
   const mine=S.tab==='mine';
-  return `${ONC?'<div class="hero"><div><b>יש לכם קוד חדר?</b>הצטרפו למשחק של חבר מהטלפון שלכם.</div><button class="btn sun" data-act="joindlg">הצטרפות לחדר</button></div>':''}
+  return `<div class="hero"><div><b>יש לכם קוד חדר?</b>הצטרפו למשחק של חבר מהטלפון שלכם.</div><button class="btn sun" data-act="joindlg">הצטרפות לחדר</button></div>
   <div class="tabs" role="tablist"><button role="tab" id="tab-mine" aria-selected="${mine}" data-act="tab" data-t="mine">החבילות שלי</button><button role="tab" id="tab-rec" aria-selected="${!mine}" data-act="tab" data-t="rec">משחקים מומלצים</button></div>
   ${mine?`<div class="tiles" role="tabpanel"><button class="tile new" data-act="new"><i>+</i>יצירת חבילה חדשה</button>${[...boards].sort((a,b)=>(b.at||0)-(a.at||0)).map(tile).join('')}</div>
     ${boards.length?'':'<p class="note" style="margin-top:14px">עדיין אין חבילות. לחצו על + כדי ליצור חבילה מהתמונות שלכם.</p>'}
@@ -375,10 +455,10 @@ function openView(){
   return `<div class="cols"><section class="board"><div class="bar"><span class="grow" style="font-size:24px">${esc(b.name||'חבילה ללא שם')}</span><span>${b.cards.length} דמויות</span></div>
     <div class="grid">${b.cards.map(c=>cardBtn(c,false,'',true)).join('')}</div></section>
   <aside class="side">${ok?'':'<p class="warn">צריך לפחות 4 דמויות כדי לשחק. הוסיפו עוד בעריכה.</p>'}
-   ${ONC?`<div class="choice"><h2>שני טלפונים</h2><p class="note">צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.</p><label class="f2" for="myname">השם שלך</label><input class="txt" id="myname" data-me="1" value="${esc(S.me)}" maxlength="24"><div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" ${ok?'':'disabled'}>צור חדר</button></div></div>`:''}
+   <div class="choice"><h2>שני טלפונים</h2><p class="note">צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.</p><label class="f2" for="myname">השם שלך</label><input class="txt" id="myname" data-me="1" value="${esc(S.me)}" maxlength="24"><div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" ${ok?'':'disabled'}>צור חדר</button></div></div>
    <div class="choice"><h2>מסך משותף</h2><p class="note">שני שחקנים, מכשיר אחד — מעבירים מיד ליד.</p>${[0,1].map(i=>`<label class="f2" for="pn${i}">שחקן ${i+1}</label><input class="txt" id="pn${i}" data-pn="${i}" value="${esc(S.names[i])}" placeholder="שחקן ${i+1}" maxlength="24">`).join('')}<div class="row" style="margin-top:12px"><button class="btn blue" data-act="pass" ${ok?'':'disabled'}>התחלת משחק</button></div></div>
-   <div class="choice"><h2>שמירה והעברה</h2><p class="note">שמרו את החבילה כקובץ, או שלחו אותה ישר לחבר או למכשיר אחר. שם פותחים אותה ב"ייבוא חבילה מקובץ".</p><div class="row"><button class="btn sm blue" data-act="tofile" ${b.cards.length?'':'disabled'}>שמירה לקובץ</button>${CAN_SHARE?`<button class="btn sm" data-act="sendpack" ${b.cards.length?'':'disabled'}>שליחה…</button>`:''}</div>
-   ${ONC?`<p class="note" style="margin:12px 0 6px">ב-claude.ai אפשר גם לשמור בחשבון או ליצור קוד העברה:</p><div class="row"><button class="btn sm" data-act="push" ${b.cards.length?'':'disabled'}>${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button><button class="btn sm" data-act="xfer" ${b.cards.length?'':'disabled'}>קוד העברה</button></div>`:''}</div>
+   <div class="choice"><h2>שמירה והעברה</h2><p class="note">"קוד העברה" שולח את החבילה לטלפון אחר: מקלידים שם את הקוד בזמן שהמסך כאן פתוח. אפשר גם לשמור אותה כקובץ.</p><div class="row"><button class="btn sm blue" data-act="xfer" ${b.cards.length?'':'disabled'}>קוד העברה</button><button class="btn sm" data-act="tofile" ${b.cards.length?'':'disabled'}>שמירה לקובץ</button>${CAN_SHARE?`<button class="btn sm" data-act="sendpack" ${b.cards.length?'':'disabled'}>שליחה…</button>`:''}</div>
+   ${ONC?`<div class="row" style="margin-top:8px"><button class="btn sm" data-act="push" ${b.cards.length?'':'disabled'}>${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button></div>`:''}</div>
    <div class="row"><button class="btn" data-act="edit">עריכת החבילה</button><button class="btn" data-act="home">חזרה</button></div></aside></div>`;
 }
 function cardBtn(c,down,act,still){
@@ -407,12 +487,14 @@ function passView(){
 function roomPanel(){const g=G();
   return `<div class="pan"><h2>קוד החדר</h2><div class="code" aria-label="קוד החדר">${g.code.toUpperCase()}</div>
   ${g.role==='h'?`<div class="row"><button class="btn sm pri" data-act="copycode">העתקת הקוד</button><span class="note" id="cmsg" aria-live="polite"></span></div>
-  <ol class="steps"><li>שתפו את העמוד הזה עם החבר דרך כפתור השיתוף למעלה</li><li>החבר פותח אותו בטלפון, לוחץ "הצטרפות לחדר" ומקליד את הקוד</li><li>כשהחבר מתחבר, כל אחד מקבל דמות סודית באקראי</li></ol>`:'<p class="note">מחוברים לחדר של המארח.</p>'}</div>`}
+  <ol class="steps"><li>${ONC?'שתפו את העמוד הזה עם החבר דרך כפתור השיתוף למעלה':'שלחו לחבר את הקישור לאתר ואת הקוד'}</li><li>החבר פותח אותו בטלפון, לוחץ "הצטרפות לחדר" ומקליד את הקוד</li><li>השאירו את המסך הזה פתוח עד שהחבר מתחבר</li><li>כשהחבר מתחבר, כל אחד מקבל דמות סודית באקראי</li></ol>`:'<p class="note">מחוברים לחדר של המארח.</p>'}</div>`}
 function netView(){
   const g=G(),st=netStage();
   if(st==='conn'){
     let body;
-    if(g.err==='unavail')body=`<h2>אין חיבור בין טלפונים כאן</h2><p>משחק בשני טלפונים עובד רק כשהמשחק פתוח ב-claude.ai, ושני השחקנים מחוברים לחשבון. בעל המשחק משתף אותו עם החבר דרך כפתור השיתוף. קובץ מקומי או קישור ציבורי לא יכולים להתחבר.</p><div class="row"><button class="btn pri" data-act="retry">ניסיון חוזר</button><button class="btn" data-act="quit">חזרה לבית</button></div>`;
+    if(g.err==='full')body=`<h2>החדר מלא</h2><p>בחדר <span dir="ltr">${g.code.toUpperCase()}</span> כבר משחקים שני שחקנים. בקשו מהמארח קוד חדש.</p><div class="row"><button class="btn" data-act="quit">חזרה לבית</button></div>`;
+    else if(g.err==='unavail')body=ONC?`<h2>אין חיבור בין טלפונים כאן</h2><p>משחק בשני טלפונים עובד רק כשהמשחק פתוח ב-claude.ai, ושני השחקנים מחוברים לחשבון. בעל המשחק משתף אותו עם החבר דרך כפתור השיתוף. קובץ מקומי או קישור ציבורי לא יכולים להתחבר.</p><div class="row">`
+      :`<h2>לא הצלחנו להתחבר</h2><p>שרת החיבורים בין הטלפונים לא ענה. בדקו שיש אינטרנט ונסו שוב. ברשתות מסוימות (למשל רשת של עבודה או בית ספר) החיבור חסום — אפשר לנסות דרך הגלישה הסלולרית.</p><div class="row"><button class="btn pri" data-act="retry">ניסיון חוזר</button><button class="btn" data-act="quit">חזרה לבית</button></div>`;
     else if(g.err==='upload')body=`<h2>העלאת הלוח נכשלה</h2><p>כדי לארח חדר צריך הרשאת עריכה לעמוד הזה. בעל העמוד יכול לארח, או לשתף אתכם כעורכים. אפשר גם שהחבר יארח ואתם תצטרפו.</p><div class="row"><button class="btn pri" data-act="retry">ניסיון חוזר</button><button class="btn" data-act="quit">חזרה לבית</button></div>`;
     else if(g.role==='h')body=`<h2>מכין את החדר…</h2><p>מעלה את הלוח "${esc(g.deckName)}" כדי שהחבר יקבל את אותם קלפים.</p><div class="prog"><i id="prog" style="width:${deck.length?100*g.prog/deck.length:0}%"></i></div><p class="note">${R?'':'מתחבר לשרת…'}</p><button class="btn" data-act="quit">ביטול</button>`;
     else body=`<h2>מצטרף לחדר <span dir="ltr">${g.code.toUpperCase()}</span>…</h2><p>${!R?'מתחבר לשרת…':!opp?'ממתין שהמארח יהיה מחובר…':'מוריד את הלוח מהמארח…'}</p>${g.err==='notfound'?'<p class="warn">לא נמצא מארח עם הקוד הזה עדיין. בדקו את הקוד, ושהמארח פתח את החדר ולא סגר את הדף. נמשיך לחכות.</p>':''}<button class="btn" data-act="quit">ביטול</button>`;
@@ -465,6 +547,7 @@ function dlgView(){
   return `<div class="ov" data-act="bg" role="dialog" aria-modal="true" aria-labelledby="dt"><div class="dlg">${h}</div></div>`;
 }
 function render(){
+  if(livePeer&&dlg!==liveOwner){try{livePeer.destroy()}catch(e){}livePeer=liveOwner=null} // code screen closed: stop offering the pack
   const a=document.activeElement,fid=a&&a.id&&app.contains(a)?a.id:null,ss=a?.selectionStart,se=a?.selectionEnd;
   let body='';
   if(S.view==='home')body=homeView();
@@ -537,6 +620,7 @@ const A={
     catch(e){d.err='השמירה נכשלה. נסו שוב בעוד רגע.'}
     if(dlg===d)render()},
   async xfer(){const b=board(S.open);if(!b||!b.cards.length)return;const d=dlg={k:'sync',t:'יוצר קוד העברה…',i:0,n:0};render();
+    if(!ONC){try{if(!await loadPeer())throw 0;await p2pSend(b,d)}catch(e){d.err='לא הצלחנו להתחבר לשרת החיבורים. בדקו שיש אינטרנט ונסו שוב.'}if(dlg===d)render();return}
     if(!await caps()){d.err=UNAV;render();return}
     d.n=b.cards.length;render();const code=newCode(6);
     try{await uploadPack('xfer/'+code,b,{},i=>{d.i=i;if(dlg===d)render()});
@@ -548,6 +632,12 @@ const A={
   async dorecv(){const c=(document.getElementById('rcode').value||'').toLowerCase().replace(/[^a-z0-9]/g,''),m=document.getElementById('rmsg');
     if(c.length!==6){m.hidden=false;m.textContent='קוד העברה הוא 6 תווים';return}
     const d=dlg={k:'sync',t:'מוריד את החבילה…',i:0,n:0};render();
+    if(!ONC){try{if(!await loadPeer())throw new Error('net');const x=await p2pRecv(c);
+        const cards=(Array.isArray(x.cards)?x.cards:[]).slice(0,MAXC).map(cleanCard).filter(Boolean).map(k=>({...k,id:uid()}));if(!cards.length)throw new Error('bad');
+        const b={id:uid(),name:String(x.name||'').slice(0,60)||'חבילה שהתקבלה',cards,at:Date.now()};boards.push(b);await Store.put(b);
+        d.ok='החבילה התקבלה';d.txt=`"${esc(b.name)}" נוספה ל"החבילות שלי" עם ${b.cards.length} דמויות.`}
+      catch(e){d.err=e?.message==='notfound'?'לא נמצא מכשיר ששולח עם הקוד הזה. ודאו שבמכשיר השני מסך הקוד עדיין פתוח ושהקוד נכון, ונסו שוב.':'לא הצלחנו להתחבר לשרת החיבורים. בדקו שיש אינטרנט ונסו שוב.'}
+      if(dlg===d)render();return}
     if(!await caps()){d.err=UNAV;render();return}
     try{const p=await downloadPack('xfer/'+c);const b={id:uid(),name:p.name||'חבילה שהתקבלה',cards:p.cards.map(x=>({...x,id:uid()})),at:Date.now()};boards.push(b);await Store.put(b);
       d.ok='החבילה התקבלה';d.txt=`"${esc(b.name)}" נוספה ל"החבילות שלי" עם ${b.cards.length} דמויות.`}
