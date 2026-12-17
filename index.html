@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>נחש מי</title>
-<meta name="claude:search" content="A Guess Who style party game in Hebrew where you build your own boards from uploaded photos, each card with its own name, keep them as packs under My Packs, and save them to your account or move them to another device with a transfer code. Play pass-and-play on one screen, or two phones in a room joined by a short room code. Every player is dealt a random secret character, flips cards face-down as questions rule people out, and makes a final guess. Bright yellow table with a blue game board and flipping cards.">
+<meta name="claude:search" content="A Guess Who style party game in Hebrew where you build your own boards from uploaded photos, each card with its own name, keep them as packs under My Packs, back them up or send them to another device or a friend as a pack file, with no account needed. Play pass-and-play on one screen, or two phones in a room joined by a short room code. Every player is dealt a random secret character, flips cards face-down as questions rule people out, and makes a final guess. Bright yellow table with a blue game board and flipping cards.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
@@ -146,6 +146,7 @@ input.code{width:100%;text-transform:uppercase}
 <div id="app"><p>טוען…</p></div>
 </div>
 <input type="file" id="files" accept="image/*" multiple hidden>
+<input type="file" id="jfile" accept=".json,application/json" multiple hidden>
 <script>
 {
 const app=document.getElementById('app'),files=document.getElementById('files'),pillEl=document.getElementById('pill');
@@ -153,6 +154,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const uid=()=>Math.random().toString(36).slice(2,10).padEnd(8,'0');
 const rnd=a=>a[Math.floor(Math.random()*a.length)];
 const IMG=/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+const ONC=!!window.claude?.use; // running inside claude.ai: rooms, account save and codes are available
+const CAN_SHARE=(()=>{try{return !!navigator.canShare&&navigator.canShare({files:[new File(['x'],'t.json',{type:'application/json'})]})}catch(e){return false}})();
 const MAXC=40,AL='abcdefghjkmnpqrstuvwxyz23456789';
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}};
 
@@ -308,10 +311,36 @@ function pill(){
   pillEl.innerHTML=`<span class="pill" style="--c:${c}" role="status">${t} · <span dir="ltr">${g.code.toUpperCase()}</span></span>`;
 }
 
+/* ---------- packs as files (no account needed) ---------- */
+const safeName=s=>(String(s||'').replace(/[\\/:*?"<>|]+/g,' ').trim().slice(0,40)||'חבילה');
+function packFile(list,fname){
+  const data={gw:'guesswho-pack',v:1,packs:list.map(b=>({name:b.name||'',cards:b.cards.map(c=>({name:c.name||'',img:c.img}))}))};
+  return new File([JSON.stringify(data)],fname+'.guesswho.json',{type:'application/json'});
+}
+function download(file){const u=URL.createObjectURL(file),a=document.createElement('a');a.href=u;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+function parsePacks(text){
+  const d=JSON.parse(text);
+  const raw=Array.isArray(d)?[{name:'',cards:d}]:Array.isArray(d?.packs)?d.packs:Array.isArray(d?.deck)?[{name:d.name||'',cards:d.deck}]:[];
+  return raw.map(p=>({name:String(p?.name||'').slice(0,60),cards:(Array.isArray(p?.cards)?p.cards:[]).filter(c=>c&&typeof c.img==='string'&&IMG.test(c.img)).slice(0,MAXC).map(c=>({id:uid(),name:String(c.name||'').slice(0,40),img:c.img}))})).filter(p=>p.cards.length);
+}
+async function importFiles(list){
+  const fs=[...list].filter(f=>/json|text/.test(f.type)||/\.json$/i.test(f.name));if(!fs.length)return;
+  let added=[],bad=0;
+  for(const f of fs){try{const ps=parsePacks(await f.text());if(!ps.length)bad++;for(const p of ps){const b={id:uid(),name:p.name||'חבילה מיובאת',cards:p.cards,at:Date.now()};boards.push(b);await Store.put(b);added.push(b.name)}}catch(e){bad++}}
+  dlg=added.length?{k:'sync',ok:added.length===1?'החבילה נוספה':`נוספו ${added.length} חבילות`,txt:`${added.map(n=>'"'+esc(n)+'"').join(', ')} ${added.length===1?'נמצאת':'נמצאות'} עכשיו ב"החבילות שלי".${bad?' חלק מהקבצים לא היו קובצי חבילה תקינים.':''}`}
+    :{k:'sync',err:'הקובץ הזה לא נראה כמו קובץ חבילה של נחש מי. בחרו קובץ שמסתיים ב-‎.guesswho.json.'};
+  S.view='home';S.tab='mine';saveState();render();
+}
+
 /* ---------- views ---------- */
 function tile(b){const imgs=b.cards.slice(0,4);
   return `<button class="tile" data-act="open" data-id="${b.id}"><span class="col4">${[0,1,2,3].map(i=>imgs[i]?`<span style="background-image:url('${esc(imgs[i].img)}')"></span>`:'<span>?</span>').join('')}</span><span class="t"><b>${esc(b.name||'חבילה ללא שם')}</b><span>${b.cards.length} דמויות${CL.list.some(m=>m.pid===b.id)?' · שמורה בחשבון':''}</span></span></button>`}
+function filePanel(){
+  return `<div class="pan" style="margin-top:22px"><div class="bar" style="margin-bottom:6px"><h2 class="grow" style="margin:0">גיבוי והעברה בקובץ</h2><button class="btn sm pri" data-act="pickjson">ייבוא חבילה מקובץ</button><button class="btn sm" data-act="backup" ${boards.some(b=>b.cards.length)?'':'disabled'}>גיבוי כל החבילות</button></div>
+  <p>לא צריך חשבון: שמרו חבילה כקובץ ושלחו אותו לעצמכם או לחבר (וואטסאפ, מייל, דרייב). במכשיר השני לוחצים "ייבוא חבילה מקובץ" ובוחרים את הקובץ, או גוררים אותו לכאן.</p><p class="note" style="margin:0">החבילות שמורות בדפדפן של המכשיר הזה. כדאי לשמור גיבוי לקובץ מדי פעם, כי ניקוי נתוני הדפדפן מוחק אותן.</p></div>`;
+}
 function cloudPanel(){
+  if(!ONC)return '';
   if(CL.st==='idle')setTimeout(loadCloud);
   const away=CL.list.filter(m=>!board(m.pid));
   let body;
@@ -324,11 +353,11 @@ function cloudPanel(){
 }
 function homeView(){
   const mine=S.tab==='mine';
-  return `<div class="hero"><div><b>יש לכם קוד חדר?</b>הצטרפו למשחק של חבר מהטלפון שלכם.</div><button class="btn sun" data-act="joindlg">הצטרפות לחדר</button></div>
+  return `${ONC?'<div class="hero"><div><b>יש לכם קוד חדר?</b>הצטרפו למשחק של חבר מהטלפון שלכם.</div><button class="btn sun" data-act="joindlg">הצטרפות לחדר</button></div>':''}
   <div class="tabs" role="tablist"><button role="tab" id="tab-mine" aria-selected="${mine}" data-act="tab" data-t="mine">החבילות שלי</button><button role="tab" id="tab-rec" aria-selected="${!mine}" data-act="tab" data-t="rec">משחקים מומלצים</button></div>
   ${mine?`<div class="tiles" role="tabpanel"><button class="tile new" data-act="new"><i>+</i>יצירת חבילה חדשה</button>${[...boards].sort((a,b)=>(b.at||0)-(a.at||0)).map(tile).join('')}</div>
     ${boards.length?'':'<p class="note" style="margin-top:14px">עדיין אין חבילות. לחצו על + כדי ליצור חבילה מהתמונות שלכם.</p>'}
-    ${Store.mode==='mem'||saveWarn?'<p class="warn" style="margin-top:14px">הדפדפן לא מאפשר לשמור כאן — החבילות יישמרו רק כל עוד הדף פתוח. שמרו אותן בחשבון כדי לא לאבד אותן.</p>':''}${cloudPanel()}`
+    ${Store.mode==='mem'||saveWarn?'<p class="warn" style="margin-top:14px">הדפדפן לא מאפשר לשמור כאן — החבילות יישמרו רק כל עוד הדף פתוח. שמרו גיבוי לקובץ כדי לא לאבד אותן.</p>':''}${filePanel()}${cloudPanel()}`
   :`<div class="empty" role="tabpanel"><div class="stack"><i>?</i><i>?</i></div><b>בקרוב יתווספו כאן משחקים מומלצים</b><span class="note">בינתיים אפשר ליצור חבילה משלכם בלשונית "החבילות שלי".</span></div>`}`;
 }
 function editView(){
@@ -346,9 +375,10 @@ function openView(){
   return `<div class="cols"><section class="board"><div class="bar"><span class="grow" style="font-size:24px">${esc(b.name||'חבילה ללא שם')}</span><span>${b.cards.length} דמויות</span></div>
     <div class="grid">${b.cards.map(c=>cardBtn(c,false,'',true)).join('')}</div></section>
   <aside class="side">${ok?'':'<p class="warn">צריך לפחות 4 דמויות כדי לשחק. הוסיפו עוד בעריכה.</p>'}
-   <div class="choice"><h2>שני טלפונים</h2><p class="note">צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.</p><label class="f2" for="myname">השם שלך</label><input class="txt" id="myname" data-me="1" value="${esc(S.me)}" maxlength="24"><div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" ${ok?'':'disabled'}>צור חדר</button></div></div>
+   ${ONC?`<div class="choice"><h2>שני טלפונים</h2><p class="note">צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.</p><label class="f2" for="myname">השם שלך</label><input class="txt" id="myname" data-me="1" value="${esc(S.me)}" maxlength="24"><div class="row" style="margin-top:12px"><button class="btn pri" data-act="host" ${ok?'':'disabled'}>צור חדר</button></div></div>`:''}
    <div class="choice"><h2>מסך משותף</h2><p class="note">שני שחקנים, מכשיר אחד — מעבירים מיד ליד.</p>${[0,1].map(i=>`<label class="f2" for="pn${i}">שחקן ${i+1}</label><input class="txt" id="pn${i}" data-pn="${i}" value="${esc(S.names[i])}" placeholder="שחקן ${i+1}" maxlength="24">`).join('')}<div class="row" style="margin-top:12px"><button class="btn blue" data-act="pass" ${ok?'':'disabled'}>התחלת משחק</button></div></div>
-   <div class="choice"><h2>שמירה והעברה</h2><p class="note">שמרו את החבילה בחשבון כדי לפתוח אותה בכל מכשיר שבו אתם מחוברים, או צרו קוד כדי להעביר אותה למכשיר אחר או לחבר.</p><div class="row"><button class="btn sm blue" data-act="push" ${b.cards.length?'':'disabled'}>${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button><button class="btn sm" data-act="xfer" ${b.cards.length?'':'disabled'}>קוד העברה</button></div></div>
+   <div class="choice"><h2>שמירה והעברה</h2><p class="note">שמרו את החבילה כקובץ, או שלחו אותה ישר לחבר או למכשיר אחר. שם פותחים אותה ב"ייבוא חבילה מקובץ".</p><div class="row"><button class="btn sm blue" data-act="tofile" ${b.cards.length?'':'disabled'}>שמירה לקובץ</button>${CAN_SHARE?`<button class="btn sm" data-act="sendpack" ${b.cards.length?'':'disabled'}>שליחה…</button>`:''}</div>
+   ${ONC?`<p class="note" style="margin:12px 0 6px">ב-claude.ai אפשר גם לשמור בחשבון או ליצור קוד העברה:</p><div class="row"><button class="btn sm" data-act="push" ${b.cards.length?'':'disabled'}>${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button><button class="btn sm" data-act="xfer" ${b.cards.length?'':'disabled'}>קוד העברה</button></div>`:''}</div>
    <div class="row"><button class="btn" data-act="edit">עריכת החבילה</button><button class="btn" data-act="home">חזרה</button></div></aside></div>`;
 }
 function cardBtn(c,down,act,still){
@@ -530,6 +560,14 @@ const A={
     if(dlg===d)render()},
   async unsave(el){const pid=el.dataset.id;try{if(!await acct())throw 0;await DB.doc(myBase(pid)).delete();CL.list=CL.list.filter(m=>m.pid!==pid)}catch(e){}render()},
   refresh(){CL.st='idle';render()},
+  pickjson(){jfile.value='';jfile.click()},
+  backup(){const list=boards.filter(b=>b.cards.length);if(!list.length)return;const d=new Date(),p=n=>String(n).padStart(2,'0');
+    download(packFile(list,`גיבוי נחש מי ${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`));
+    dlg={k:'sync',ok:'הגיבוי ירד',txt:`${list.length} חבילות נשמרו בקובץ אחד בתיקיית ההורדות. כדי לשחזר: "ייבוא חבילה מקובץ" ובוחרים את הקובץ.`};render()},
+  tofile(){const b=board(S.open);if(!b||!b.cards.length)return;download(packFile([b],safeName(b.name)));
+    dlg={k:'sync',ok:'הקובץ ירד',txt:'הקובץ נשמר בתיקיית ההורדות. שלחו אותו לעצמכם או לחבר, ובמכשיר השני לחצו "ייבוא חבילה מקובץ".'};render()},
+  sendpack(){const b=board(S.open);if(!b||!b.cards.length)return;const f=packFile([b],safeName(b.name));
+    navigator.share({files:[f],title:'חבילת נחש מי: '+(b.name||''),text:'פתחו את המשחק נחש מי ולחצו "ייבוא חבילה מקובץ" כדי לקבל את החבילה.'}).catch(e=>{if(e&&e.name!=='AbortError'){download(f);dlg={k:'sync',ok:'הקובץ ירד',txt:'השליחה לא נתמכה כאן, אז הקובץ נשמר בתיקיית ההורדות.'};render()}})},
 };
 app.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const f=A[el.dataset.act];if(f)f(el,e)});
 document.getElementById('logo').addEventListener('click',()=>{if(S.view==='game'&&G()){dlg={k:'quit'};render()}else A.home()});
@@ -542,11 +580,14 @@ app.addEventListener('input',e=>{const el=e.target;
   else if(el.id==='jcode'||el.id==='rcode'){el.value=el.value.replace(/[^a-zA-Z0-9]/g,'').toUpperCase()}});
 app.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='jcode'||e.target.id==='jname'))A.dojoin();if(e.key==='Enter'&&e.target.id==='rcode')A.dorecv()});
 files.addEventListener('change',()=>addFiles(files.files));
+const jfile=document.getElementById('jfile');
+jfile.addEventListener('change',()=>importFiles(jfile.files));
 let dragN=0;
 addEventListener('dragenter',e=>{if(S.view==='edit'&&e.dataTransfer?.types?.includes('Files')){dragN++;app.classList.add('over')}});
 addEventListener('dragleave',()=>{if(--dragN<=0){dragN=0;app.classList.remove('over')}});
-addEventListener('dragover',e=>{if(S.view==='edit')e.preventDefault()});
-addEventListener('drop',e=>{e.preventDefault();dragN=0;app.classList.remove('over');if(S.view==='edit'&&e.dataTransfer?.files?.length)addFiles(e.dataTransfer.files)});
+addEventListener('dragover',e=>{if(S.view==='edit'||S.view==='home')e.preventDefault()});
+addEventListener('drop',e=>{e.preventDefault();dragN=0;app.classList.remove('over');const fl=e.dataTransfer?.files;if(!fl?.length)return;
+  if(S.view==='edit')addFiles(fl);else if(S.view==='home')importFiles(fl)});
 addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(dlg){dlg=null;render()}else if(G()?.guessing){G().guessing=false;render()}}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&S.view==='game'&&G()&&!dlg&&!/TEXTAREA|INPUT/.test(document.activeElement?.tagName)){e.preventDefault();A.undo()}
