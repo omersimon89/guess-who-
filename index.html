@@ -513,11 +513,13 @@ function tourReport(g){const w=(g.result.byMe&&g.result.ok)||(!g.result.byMe&&!g
   DB.doc(`rooms/${g.tour.code}/tr/${g.tour.rid}`).set({w,at:Date.now()}).catch(()=>{})}
 
 /* ---------- AI: Gemini through Firebase AI Logic (no secret key in the page) ---------- */
+/* App Check for the AI: paste a reCAPTCHA v3 site key here (see הוראות-Firebase.md). Empty = no App Check. */
+const APPCHECK_KEY='';
 const AIV='12.6.0',AI_MODELS=['gemini-3.5-flash-lite','gemini-flash-lite-latest','gemini-3.5-flash','gemini-flash-latest'];
 let aiP=null,aiName=null;
 function aiInit(){if(!FB_CONFIG)return Promise.reject(new Error('nofb'));
   if(!aiP)aiP=(async()=>{const app=await import(`https://www.gstatic.com/firebasejs/${AIV}/firebase-app.js`),ai=await import(`https://www.gstatic.com/firebasejs/${AIV}/firebase-ai.js`);
-    const a=app.getApps().find(x=>x.name==='ai')||app.initializeApp(FB_CONFIG,'ai');return {ai,inst:ai.getAI(a,{backend:new ai.GoogleAIBackend()})}})().catch(e=>{aiP=null;throw e});
+    let a=app.getApps().find(x=>x.name==='ai');if(!a){a=app.initializeApp(FB_CONFIG,'ai');if(APPCHECK_KEY){try{const ac=await import(`https://www.gstatic.com/firebasejs/${AIV}/firebase-app-check.js`);ac.initializeAppCheck(a,{provider:new ac.ReCaptchaV3Provider(APPCHECK_KEY),isTokenAutoRefreshEnabled:true})}catch(e){}}}return {ai,inst:ai.getAI(a,{backend:new ai.GoogleAIBackend()})}})().catch(e=>{aiP=null;throw e});
   return aiP}
 async function aiGen(parts,json=true){const {ai,inst}=await aiInit();let last;
   for(const m of aiName?[aiName]:AI_MODELS){
@@ -525,9 +527,12 @@ async function aiGen(parts,json=true){const {ai,inst}=await aiInit();let last;
       const r=await model.generateContent(parts);aiName=m;const t=r.response.text();return json?JSON.parse(t.replace(/^\s*```(json)?|```\s*$/g,'')):t.trim()}
     catch(e){last=e;if(!/not found|404|not supported|unsupported model|no longer available/i.test(String(e?.message||e)))break}}
   throw last}
+const HEM={'ا':'א','ب':'ב','ت':'ת','ث':'ת','ج':'ג','ح':'ח','خ':'ח','د':'ד','ذ':'ד','ر':'ר','ز':'ז','س':'ס','ش':'ש','ص':'צ','ض':'ד','ط':'ט','ظ':'ז','ع':'ע','غ':'ג','ف':'פ','ق':'ק','ك':'כ','ل':'ל','م':'מ','ن':'נ','ه':'ה','و':'ו','ي':'י','ى':'י','ة':'ה','ء':'','և':'ו'};
+const heOnly=s=>String(s||'').replace(/[\u0530-\u058F\u0600-\u06FF]/g,ch=>HEM[ch]??'');
 const imgPart=d=>{const m=/^data:(image\/[a-z]+);base64,(.*)$/.exec(d||'');return m?{inlineData:{mimeType:m[1],data:m[2]}}:null};
 function aiErr(e){const s=String(e?.message||e);
   if(/nofb/.test(s))return 'הבינה המלאכותית עובדת דרך Firebase, ו-Firebase לא מוגדר במשחק.';
+  if(/App Check|401|UNAUTHENTICATED/i.test(s))return 'הבינה המלאכותית חסומה כרגע על ידי הגנת App Check של Firebase. ההוראות בקובץ "הוראות-Firebase.md", בסעיף "App Check".';
   if(/api-not-enabled|has not been used|is disabled|SERVICE_DISABLED|PERMISSION_DENIED|403|firebasevertexai|generativelanguage/i.test(s))return 'צריך להפעיל פעם אחת את Firebase AI Logic בפרויקט. ההוראות בקובץ "הוראות-Firebase.md", בסעיף "בינה מלאכותית".';
   if(/quota|429|RESOURCE_EXHAUSTED/i.test(s))return 'הגענו למכסה החינמית של הבינה המלאכותית. נסו שוב בעוד כמה דקות.';
   if(/Failed to fetch|NetworkError|network/i.test(s))return 'אין חיבור לאינטרנט.';
@@ -546,7 +551,7 @@ ${facts.length?'Facts that players taught you (trust them):\n'+facts.join('\n')+
 Return JSON: {"question":"...","yes":[numbers]}
 Candidates:`}];
   for(let i=0;i<cands.length;i++){parts.push({text:`#${i} ${cname(cands[i])}`});const t=await thumb(cands[i]);if(t)parts.push(imgPart(t))}
-  const r=await aiGen(parts),q=String(r?.question||'').slice(0,120).trim();if(!q)throw new Error('empty');
+  const r=await aiGen(parts),q=heOnly(r?.question).slice(0,120).trim();if(!q)throw new Error('empty');
   const yes=new Set((Array.isArray(r.yes)?r.yes:[]).map(Number).filter(i=>i>=0&&i<cands.length).map(i=>cands[i].id));
   cands.forEach(c=>{const f=(L[c.name]||[]).find(f=>f.t===q);if(f){if(f.yes)yes.add(c.id);else yes.delete(c.id)}});
   return {t:q,yes:[...yes]}}
@@ -633,14 +638,14 @@ async function wikiImgs(titles){const out={};for(let i=0;i<titles.length;i+=40){
   const j=await (await fetch(u)).json(),map={};(j.query?.normalized||[]).forEach(n=>map[n.to]=n.from);(j.query?.redirects||[]).forEach(n=>map[n.to]=map[n.from]||n.from);
   Object.values(j.query?.pages||{}).forEach(p=>{if(p.thumbnail?.source){out[map[p.title]||p.title]=p.thumbnail.source;out[p.title]=p.thumbnail.source}})}return out}
 async function genPack(theme,n){const d=dlg;d.i=0;d.n=n;d.t='הבינה המלאכותית בוחרת דמויות…';render();
-  const r=await aiGen([{text:`Create a list of exactly ${n} well-known characters/people/items for a "Guess Who" style picture game, on this theme: "${theme}". Choose items that are visually different from each other and that have an English Wikipedia article with a picture. Return JSON: {"title":"short pack title in Hebrew","items":[{"he":"name in Hebrew","en":"exact English Wikipedia article title"}]}`}]);
+  const r=await aiGen([{text:`Create a list of exactly ${n} well-known characters/people/items for a "Guess Who" style picture game, on this theme: "${theme}". Choose items that are visually different from each other and that have an English Wikipedia article with a picture. Return JSON: {"title":"short pack title in Hebrew","items":[{"he":"name in Hebrew","en":"exact English Wikipedia article title"}]}. Write the Hebrew texts using Hebrew letters only (never Arabic or other scripts).`}]);
   const items=(Array.isArray(r?.items)?r.items:[]).filter(x=>x&&x.he).slice(0,MAXC);if(items.length<4)throw new Error('empty');
   d.t='מוריד תמונות מוויקיפדיה…';d.n=items.length;render();
   let imgs={};try{imgs=await wikiImgs(items.map(x=>String(x.en||x.he)))}catch(e){}
-  const b={id:uid(),name:String(r.title||theme).slice(0,60),cards:[],at:Date.now()};
+  const b={id:uid(),name:heOnly(r.title||theme).slice(0,60),cards:[],at:Date.now()};
   for(let i=0;i<items.length;i++){const x=items[i],src=imgs[String(x.en||x.he)];let img=null;
     if(src){try{img=cardFrom(await loadCross(src))}catch(e){}}
-    b.cards.push({id:uid(),name:String(x.he).slice(0,40),img:img||cardText(String(x.he),i)});d.i=i+1;if(dlg===d)render()}
+    b.cards.push({id:uid(),name:heOnly(x.he).slice(0,40),img:img||cardText(heOnly(x.he),i)});d.i=i+1;if(dlg===d)render()}
   boards.push(b);await Store.put(b);return b}
 
 /* ---------- room (two phones) ---------- */
