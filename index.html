@@ -258,6 +258,8 @@ function tick(){const g=G();if(!g||S.view!=='game'||g.result||!timerOn()){showTi
   }
   showTimer()}
 setInterval(tick,1000);
+function netPing(){if(document.visibilityState==='hidden')return;try{R?.ping?.()}catch(e){}try{GR?.write()}catch(e){}if(G()?.kind==='net'&&R)onRoom();if(G()?.kind==='grp'&&GR)onGrp()}
+document.addEventListener('visibilitychange',netPing);addEventListener('pageshow',netPing);addEventListener('online',netPing);
 const bTimers={};
 function saveBoard(b){b.at=Date.now();clearTimeout(bTimers[b.id]);bTimers[b.id]=setTimeout(async()=>{const ok=await Store.put(b);if(ok===false&&!saveWarn){saveWarn=true;render()}},300)}
 let stT=0;
@@ -336,14 +338,16 @@ function grpRead(x){if(!x||typeof x!=='object'||x.gw!==2)return null;const s=(v,
     names:o(x.names)?Object.fromEntries(GSLOTS.map(k=>[k,s(x.names[k],24)])):{}}}
 async function grpConnect(){const g=G(),col=fs.collection(`rooms/${g.code}/p`);
   if(!g.slot){const q=await fbWait(col.get()),now=Date.now(),taken=new Set();
-    q.docs.forEach(d=>{const x=d.data();if(x&&x.gw===2&&Math.abs(now-(x.ts||0))<90000&&x.sid!==g.sid)taken.add(d.id)});
+    q.docs.forEach(d=>{const x=d.data();if(x&&x.gw===2&&x.sid!==g.sid&&Math.abs(now-(x.ts||0))<(d.id==='h'?600000:90000))taken.add(d.id)});
     if(!taken.has('h')){const e=new Error('nohost');e.nohost=true;throw e}
     const free=GSLOTS.slice(1).find(s=>!taken.has(s));if(!free){const e=new Error('full');e.full=true;throw e}g.slot=free;saveState()}
   const me=fs.doc(`rooms/${g.code}/p/${g.slot}`);
   GR={ps:{},mine:{},wT:0,online:true};
   GR.write=()=>{clearTimeout(GR.wT);GR.wT=setTimeout(()=>{if(!GR)return;me.set({...GR.mine,gw:2,slot:g.slot,sid:g.sid,ts:Date.now()}).then(()=>{if(GR&&!GR.online){GR.online=true;pill()}}).catch(()=>{if(GR){GR.online=false;pill()}})},120)};
   GR.hb=setInterval(()=>GR.write(),15000);
-  const read=docs=>{const now=Date.now(),ps={};docs.forEach(d=>{const x=grpRead(d.data());if(x&&Math.abs(now-x.ts)<90000)ps[d.id]=x});return ps};
+  GR.seen={};
+  const read=docs=>{const now=Date.now(),ps={};docs.forEach(d=>{const x=grpRead(d.data());if(!x)return;const s=GR.seen[d.id];
+    if(!s||s.ts!==x.ts)GR.seen[d.id]={ts:x.ts,at:now};if(d.id===g.slot||now-GR.seen[d.id].at<75000)ps[d.id]=x});return ps};
   GR.unsub=col.onSnapshot(q=>{GR.docs=q.docs;GR.ps=read(q.docs);GR.online=true;onGrp()},()=>{if(GR){GR.online=false;pill()}});
   GR.st=setInterval(()=>{if(GR?.docs){GR.ps=read(GR.docs);onGrp()}},10000);
   GR.bye=()=>{try{me.delete()}catch(e){}};addEventListener('pagehide',GR.bye);
@@ -382,8 +386,9 @@ function grpHost(){const g=G();if(!g.order.length||g.win||!g.secret)return;const
   const act=o.filter(s=>{const p=st(s);return !(p&&p.round===g.round&&p.out)});
   if(act.length===1){g.win={slot:act[0],how:'last'};g.wins[act[0]]=(g.wins[act[0]]||0)+1;return}
   const c=g.turn,p=st(c),seen=g.endsSeen[c]||0;
-  if(!c||!p||(p.round===g.round&&(p.out||p.ends>seen))){if(p&&p.round===g.round)g.endsSeen[c]=p.ends;
-    const k=o.indexOf(c);for(let j=1;j<=o.length;j++){const nx=o[(k+j)%o.length],q=st(nx);if(q&&!(q.round===g.round&&q.out)){if(nx!==c||!p){g.turn=nx;g.tseq++}break}}}}
+  const gone=!p&&Date.now()-(g.tAt||0)>TURN_MS+20000;
+  if(!c||gone||(p&&p.round===g.round&&(p.out||p.ends>seen))){if(p&&p.round===g.round)g.endsSeen[c]=p.ends;
+    const k=o.indexOf(c);for(let j=1;j<=o.length;j++){const nx=o[(k+j)%o.length],q=st(nx);if(q&&!(q.round===g.round&&q.out)){if(nx!==c||!p){g.turn=nx;g.tseq++;g.tAt=Date.now()}break}}}}
 async function grpHostRoom(b){leaveRoom();const g=grpNew('h',newCode());g.boardId=b.id;g.deckName=b.name;S.g=g;deck=b.cards;S.view='game';saveState();render();
   if(!await caps()){g.err='unavail';render();return}
   try{g.nonce=await uploadPack('rooms/'+g.code,b,{grp:1},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'})}catch(e){g.err='upload';render();return}
@@ -392,7 +397,7 @@ async function grpJoin(code){leaveRoom();const g=grpNew('g',code);S.g=g;deck=[];
 async function grpResume(){const g=G();g.err='';if(!await caps()){g.err='unavail';render();return}
   try{g.phase='room';await grpConnect();pubG();render()}catch(e){g.err=e.full?'full':e.nohost?'nohost':'unavail';render()}}
 function grpStart(){const g=G();if(g.role!=='h'||!GR)return;const o=['h',...GSLOTS.slice(1).filter(s=>gp(s))];if(o.length<2)return;
-  grpReset(g,g.round+1);g.order=o;g.names=Object.fromEntries(o.map(s=>[s,s==='h'?(S.me||'המארח'):gp(s).name]));g.turn=o[0];g.tseq++;g.endsSeen={};g.win=null;g.sd=Math.floor(Math.random()*deck.length);
+  grpReset(g,g.round+1);g.order=o;g.names=Object.fromEntries(o.map(s=>[s,s==='h'?(S.me||'המארח'):gp(s).name]));g.turn=o[0];g.tseq++;g.tAt=Date.now();g.endsSeen={};g.win=null;g.sd=Math.floor(Math.random()*deck.length);
   g.secret=grpSecret(hs());g.show=true;S.reveal=true;grpKey='';onGrp()}
 /* views */
 function grpPill(){const g=G();let c='#f2a900',t='מתחבר…';const n=GR?Object.keys(GR.ps).length:0;
@@ -508,7 +513,7 @@ function tourReport(g){const w=(g.result.byMe&&g.result.ok)||(!g.result.byMe&&!g
   DB.doc(`rooms/${g.tour.code}/tr/${g.tour.rid}`).set({w,at:Date.now()}).catch(()=>{})}
 
 /* ---------- AI: Gemini through Firebase AI Logic (no secret key in the page) ---------- */
-const AIV='12.6.0',AI_MODELS=['gemini-2.5-flash','gemini-flash-latest','gemini-2.5-flash-lite'];
+const AIV='12.6.0',AI_MODELS=['gemini-3.5-flash-lite','gemini-flash-lite-latest','gemini-3.5-flash','gemini-flash-latest'];
 let aiP=null,aiName=null;
 function aiInit(){if(!FB_CONFIG)return Promise.reject(new Error('nofb'));
   if(!aiP)aiP=(async()=>{const app=await import(`https://www.gstatic.com/firebasejs/${AIV}/firebase-app.js`),ai=await import(`https://www.gstatic.com/firebasejs/${AIV}/firebase-ai.js`);
@@ -518,7 +523,7 @@ async function aiGen(parts,json=true){const {ai,inst}=await aiInit();let last;
   for(const m of aiName?[aiName]:AI_MODELS){
     try{const model=ai.getGenerativeModel(inst,{model:m,generationConfig:json?{responseMimeType:'application/json',temperature:.5}:{temperature:.5}});
       const r=await model.generateContent(parts);aiName=m;const t=r.response.text();return json?JSON.parse(t.replace(/^\s*```(json)?|```\s*$/g,'')):t.trim()}
-    catch(e){last=e;if(!/not found|404|not supported|unsupported model/i.test(String(e?.message||e)))break}}
+    catch(e){last=e;if(!/not found|404|not supported|unsupported model|no longer available/i.test(String(e?.message||e)))break}}
   throw last}
 const imgPart=d=>{const m=/^data:(image\/[a-z]+);base64,(.*)$/.exec(d||'');return m?{inlineData:{mimeType:m[1],data:m[2]}}:null};
 function aiErr(e){const s=String(e?.message||e);
@@ -536,7 +541,7 @@ Return JSON: {"answer":"yes"} or {"answer":"no"}`},imgPart(c.img)].filter(Boolea
 /* choose a question that splits the remaining cards in two */
 function learned(){try{return JSON.parse(ls.get('gw-learn')||'{}')}catch(e){return {}}}
 async function aiPick(cands,asked){const L=learned(),facts=cands.flatMap(c=>(L[c.name]||[]).slice(-6).map(f=>`- ${cname(c)}: "${f.t}" → ${f.yes?'yes':'no'}`));
-  const parts=[{text:`We are playing a "Guess Who" style game. The other player secretly chose ONE of the characters below. Write ONE short yes/no question in simple Hebrew (max 9 words) that splits these candidates into two groups as equal in size as possible. Use visible traits (colors, clothes, hair, accessories, shape) or very well-known facts. Do not repeat these questions: ${JSON.stringify(asked.slice(-15))}.
+  const parts=[{text:`We are playing a "Guess Who" style game. The other player secretly chose ONE of the characters below. Write ONE short yes/no question in simple Hebrew, using Hebrew letters only (max 9 words) that splits these candidates into two groups as equal in size as possible. Use visible traits (colors, clothes, hair, accessories, shape) or very well-known facts. Do not repeat these questions: ${JSON.stringify(asked.slice(-15))}.
 ${facts.length?'Facts that players taught you (trust them):\n'+facts.join('\n')+'\n':''}Then list the numbers of ALL candidates for whom the true answer is "yes".
 Return JSON: {"question":"...","yes":[numbers]}
 Candidates:`}];
@@ -561,7 +566,7 @@ const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMont
 const hashStr=s=>{let h=2166136261;for(const ch of s){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
 async function dailyStart(){const k=dayKey(),h=hashStr('mbk'+k),r=REC[h%REC.length];
   const g=aiGame('daily',{date:k,rec:r.f,deckName:r.name});S.g=g;S.view='game';deck=[];render();
-  try{const res=await fetch('packs/'+r.f+'.json');const p=await res.json();deck=(p.cards||[]).filter(c=>c&&c.id&&IMG.test(c.img||''));if(deck.length<4)throw 0;
+  try{const res=await fetch('packs/'+r.f+'.json');const p=await res.json();deck=(p.packs?.[0]?.cards||p.cards||[]).filter(c=>c&&IMG.test(c.img||'')).map((c,i)=>({id:'d'+i,name:String(c.name||'').slice(0,40),img:c.img}));if(deck.length<4)throw 0;
     if(G()!==g)return;g.bsec=deck[(h>>>8)%deck.length].id;const done=JSON.parse(ls.get('gw-daily-'+k)||'null');if(done){g.result=done;g.q=done.q}}
   catch(e){g.err=location.protocol==='file:'?'האתגר היומי עובד רק מהאתר עצמו (לא מקובץ במחשב).':'לא הצלחנו לטעון את האתגר של היום. בדקו את החיבור ונסו שוב.'}
   saveState();render()}
@@ -775,10 +780,10 @@ function loadFirebase(){
 }
 const snapOf=s=>({exists:s.exists,data:()=>s.data()});
 /* the same doc()/collection() calls the claude.ai storage offers, so the pack and room code is shared */
-const fbWait=p=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),20000))]);
+const fbWait=(p,ms=20000)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
 const FDB={
   doc(p){const r=fs.doc(p);return {set:o=>fbWait(r.set(o)),get:async()=>snapOf(await fbWait(r.get())),delete:()=>fbWait(r.delete()),onSnapshot:(f,e)=>r.onSnapshot(s=>f(snapOf(s)),e)}},
-  collection(p){const r=fs.collection(p);return {get:async()=>{const q=await fbWait(r.get());return {docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}}}},
+  collection(p){const r=fs.collection(p);return {get:async()=>{const q=await fbWait(r.get(),75000);return {docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}}}},
   /* several docs in one request: [[path,data],...]; a stuck request is retried */
   async setMany(list){for(let t=1;;t++){const bt=fs.batch();list.forEach(([p,o])=>bt.set(fs.doc(p),o));
     try{await Promise.race([bt.commit(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),45000))]);return}catch(e){if(t>=3)throw e;await new Promise(r=>setTimeout(r,1500*t))}}}
@@ -797,9 +802,10 @@ async function fbRoom(role,code){
   const unsub=themRef.onSnapshot(s=>{const d=s.exists?s.data():null;
       theirs=d&&Math.abs(Date.now()-(d.ts||0))<10*60000?d:null;seenAt=Date.now();if(!online){online=true;fireC()}fire()},
     ()=>{online=false;fireC()});
-  const stale=setInterval(()=>{if(theirs&&Date.now()-seenAt>45000){theirs=null;fire()}},5000);
+  const stale=setInterval(()=>{if(theirs&&Date.now()-seenAt>75000){theirs=null;fire()}},5000);
   const bye=()=>{try{meRef.delete()}catch(e){}};addEventListener('pagehide',bye);
   const api={
+    ping(){write()},
     presence(p){const b=JSON.stringify(mine);Object.assign(mine,p);if(JSON.stringify(mine)!==b||!api.sent){api.sent=1;write()}return Promise.resolve()},
     peers(){return [{sameTab:true,presence:mine},...(theirs?[{sameTab:false,presence:theirs}]:[])]},
     onPeers(f){Lp.add(f);setTimeout(f);return()=>Lp.delete(f)},
@@ -1139,7 +1145,7 @@ function coverView(){
   return `<div class="cover" role="dialog" aria-modal="true"><div><p style="font-weight:700">${esc(pname(i))}, הדמות הסודית שלך היא</p>${mini(card(P.secret))}<h2>${esc(cname(card(P.secret)))}</h2><p>זכרו אותה — היריב ינסה לנחש אותה.</p><button class="btn sun" data-act="seen" id="readyBtn">הבנתי</button></div></div>`;
 }
 function revealView(){
-  const g=G();if(!g||!(g.kind==='net'||g.kind==='grp'||(g.kind==='ai'&&g.ai==='bot'))||!S.reveal||!g.secret||g.result||(g.kind==='net'&&netStage()==='conn'))return '';
+  const g=G();if(!g||!(g.kind==='net'||g.kind==='grp'||(g.kind==='ai'&&g.ai==='bot'))||!S.reveal||!g.secret||!card(g.secret)||g.result||(g.kind==='net'&&netStage()==='conn'))return '';
   return `<div class="ov" role="dialog" aria-modal="true" aria-labelledby="rv"><div class="dlg" style="text-align:center"><p style="font-weight:700">הוגרלה לך דמות סודית</p><div class="duo">${mini(card(g.secret),'good')}</div><h2 id="rv">${esc(cname(card(g.secret)))}</h2><p>רק אתם רואים אותה. ${esc(g.kind==='ai'?'הבוט':opp?.name||'החבר')} ינסה לנחש אותה.</p><div class="row" style="justify-content:center"><button class="btn pri" data-act="seenNet" id="readyBtn">הבנתי</button></div></div></div>`;
 }
 function confetti(){const cs=['#ffd54a','#ff5a4e','#2347d1','#9fe3d3','#ffc4dd'];return `<div class="conf">${Array.from({length:36},(_,i)=>`<i style="left:${(i*37)%100}%;background:${cs[i%5]};animation-delay:${(i%12)*.22}s;animation-duration:${2.4+(i%5)*.35}s"></i>`).join('')}</div>`}
