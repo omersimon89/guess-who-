@@ -305,13 +305,13 @@ const cname=c=>(c?.name||'').trim()||'ללא שם';
 const G=()=>S.g;
 const cur=()=>G().kind==='pass'?G().players[G().turn]:G();
 /* turn timer: 2 minutes a turn. dl = when my turn ends; tp = time left while it is paused (waiting for an answer) */
-const TURN_MS=120000,BLITZ=20000,tms=g=>g?.mode==="blitz"?BLITZ:TURN_MS;
+const TURN_MS=180000,TLS=[60,120,180,300],TLMAX=600000,BLITZ=20000,tms=g=>g?.mode==="blitz"?BLITZ:(TLS.includes(g?.tl)?g.tl*1000:TURN_MS),myTl=()=>TLS.includes(+S.tl)?+S.tl:180;
 function toast(msg){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';t.setAttribute('role','status');document.body.appendChild(t)}
   t.textContent=msg;t.className='show';clearTimeout(toast.h);toast.h=setTimeout(()=>{t.className=''},3500)}
 function timerOn(){const g=G();if(!g)return false;return g.kind==='pass'||g.role==='h'?g.tm!==false:opp?.tm!==false}
 function timerLeft(){const g=G(),now=Date.now();if(!g||g.result||!timerOn())return null;
   if(g.kind==='grp'){const H=hs();if(!H||!H.order?.length||H.win||H.round!==g.round||!g.secret)return null;
-    if(H.turn===g.slot){if(g.tkey!==H.tseq)return {ms:TURN_MS};if(g.tp!=null)return {ms:g.tp,paused:true};return g.dl?{ms:g.dl-now}:null}
+    if(H.turn===g.slot){if(g.tkey!==H.tseq)return {ms:H.tl?H.tl*1000:TURN_MS};if(g.tp!=null)return {ms:g.tp,paused:true};return g.dl?{ms:g.dl-now}:null}
     const p=gp(H.turn);if(!p)return null;if(p.tp!=null)return {ms:p.tp,paused:true};return p.dl?{ms:p.dl-now}:null}
   if(g.kind==='pass')return g.stage==='play'&&!g.cover&&g.dl?{ms:g.dl-now}:null;
   if(netStage()!=='play')return null;
@@ -319,14 +319,14 @@ function timerLeft(){const g=G(),now=Date.now();if(!g||g.result||!timerOn())retu
 function showTimer(){const el=document.getElementById('tmr');if(!el)return;const t=timerLeft();if(!t){el.hidden=true;return}
   const s=Math.max(0,Math.ceil(t.ms/1000));el.hidden=false;el.textContent=`${t.paused?'⏸':'⏱'} ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;el.classList.toggle('low',!t.paused&&s<=15)}
 function tick(){const g=G();if(g&&g.kind==='head'&&S.view==='game'){headTick(g,Date.now());return}if(!g||S.view!=='game'||g.result||!timerOn()){showTimer();return}const now=Date.now();
-  if(g.kind==='grp'){if(grpMyTurn()){const H=hs();if(g.tkey!==H.tseq){g.tkey=H.tseq;g.dl=now+TURN_MS;g.tp=null;pubG();saveState()}
+  if(g.kind==='grp'){if(grpMyTurn()){const H=hs();if(g.tkey!==H.tseq){g.tkey=H.tseq;g.dl=now+(H.tl?H.tl*1000:TURN_MS);g.tp=null;pubG();saveState()}
     const waiting=(g.ask&&g.seenAns!==g.ask.seq)||(g.guess&&!g.gres);
     if(waiting&&g.tp==null){g.tp=Math.max(0,g.dl-now);pubG()}else if(!waiting&&g.tp!=null){g.dl=now+g.tp;g.tp=null;pubG()}
     else if(!waiting&&now>=g.dl&&!dlg){g.guessing=false;toast('הזמן נגמר — התור עבר');grpEnd()}}showTimer();return}
   if(g.kind==='pass'){
     if(g.stage==='play'&&!g.cover&&!g.dl){g.dl=now+(g.mode==='fast'?(cur().bk??FAST):tms(g));saveState()}
     if(g.stage==='play'&&!g.cover&&g.dl&&now>=g.dl&&!dlg&&g.mode==='fast'){cur().bk=0;toast(`נגמר הזמן של ${pname(g.turn)}! ⏱️`);sfx('lose');finishPass(null);return}
-    if(g.stage==='play'&&!g.cover&&g.dl&&now>=g.dl&&!dlg){toast(`הזמן של ${pname(g.turn)} נגמר`);A.endturn()}
+    if(g.stage==='play'&&!g.cover&&g.dl&&now>=g.dl&&!dlg){toast(`⏱️ הזמן של ${pname(g.turn)} נגמר, התור עובר`);A.endturn()}
   }else if(netStage()==='play'&&myTurn()){
     const k=g.ends+'/'+opp.ends;if(g.tkey!==k){g.tkey=k;g.dl=now+(g.mode==='fast'?(g.bk??FAST):tms(g));g.tp=null;pub();saveState()}
     const waiting=(g.ask&&g.seenAns!==g.ask.seq)||(g.guess&&!g.result);
@@ -411,10 +411,10 @@ function grpRead(x){if(!x||typeof x!=='object'||x.gw!==2)return null;const s=(v,
     ans:o(x.ans)&&typeof x.ans.seq==='number'?{seq:x.ans.seq,yes:x.ans.yes===true}:null,
     guess:o(x.guess)&&typeof x.guess.seq==='number'?{id:s(x.guess.id,24),seq:x.guess.seq,to:s(x.guess.to,3)}:null,
     reply:o(x.reply)&&typeof x.reply.seq==='number'?{seq:x.reply.seq,ok:x.reply.ok===true,secret:s(x.reply.secret,24)}:null,
-    dl:typeof x.dl==='number'?x.dl:0,tp:typeof x.tp==='number'&&x.tp>=0&&x.tp<=TURN_MS?x.tp:null,
+    dl:typeof x.dl==='number'?x.dl:0,tp:typeof x.tp==='number'&&x.tp>=0&&x.tp<=TLMAX?x.tp:null,
     order:Array.isArray(x.order)?x.order.filter(v=>GSLOTS.includes(v)).slice(0,4):[],turn:s(x.turn,3),tseq:I(x.tseq),sd:I(x.sd),deck:s(x.deck,40),
     wins:o(x.wins)?Object.fromEntries(GSLOTS.map(k=>[k,I(x.wins[k])])):{},win:o(x.win)&&GSLOTS.includes(x.win.slot)?{slot:x.win.slot,how:s(x.win.how,8),by:s(x.win.by,3)}:null,
-    names:o(x.names)?Object.fromEntries(GSLOTS.map(k=>[k,s(x.names[k],24)])):{},team:x.team===true,
+    names:o(x.names)?Object.fromEntries(GSLOTS.map(k=>[k,s(x.names[k],24)])):{},team:x.team===true,tl:TLS.includes(x.tl)?x.tl:0,
     dn:Array.isArray(x.dn)?x.dn.filter(v=>typeof v==='string').slice(0,60).map(v=>v.slice(0,24)):null,dnT:typeof x.dnT==='number'?x.dnT:0,
     chat:Array.isArray(x.chat)?x.chat.filter(m=>m&&typeof m.t==='string'&&typeof m.seq==='number').slice(-12).map(m=>({t:m.t.slice(0,100),seq:m.seq})):[],
     em:o(x.em)&&typeof x.em.seq==='number'&&EMO_ALL.includes(x.em.e)?{e:x.em.e,seq:x.em.seq}:null}}
@@ -437,7 +437,7 @@ async function grpConnect(){const g=G(),col=fs.collection(`rooms/${g.code}/p`);
 function grpLeave(){if(!GR)return;clearInterval(GR.hb);clearInterval(GR.st);clearTimeout(GR.wT);try{GR.unsub()}catch(e){}removeEventListener('pagehide',GR.bye);GR.bye();GR=null;grpKey=''}
 function pubG(){const g=G();if(!GR||!g||g.kind!=='grp')return;const before=JSON.stringify(GR.mine);
   Object.assign(GR.mine,{name:(S.me||'').slice(0,24),round:g.round,ready:!!g.secret,ends:g.ends,left:deck.length-g.down.length,q:g.q,ask:g.ask||null,ans:g.ans||null,guess:g.guess||null,reply:g.reply||null,out:!!g.out,won:g.won||0,dl:g.dl||0,tp:g.tp==null?null:g.tp,dn:g.team?g.down:null,dnT:g.dnT||0,chat:g.chat||[],em:g.em||null,
-    ...(g.role==='h'?{sd:g.sd||0,order:g.order,turn:g.turn||'',tseq:g.tseq,wins:g.wins,win:g.win||null,deck:g.nonce,names:g.names||{},team:!!g.team}:{})});if(JSON.stringify(GR.mine)!==before||!GR.sent){GR.sent=1;GR.write()}}
+    ...(g.role==='h'?{sd:g.sd||0,order:g.order,turn:g.turn||'',tseq:g.tseq,wins:g.wins,win:g.win||null,deck:g.nonce,names:g.names||{},team:!!g.team,tl:g.tl||0}:{})});if(JSON.stringify(GR.mine)!==before||!GR.sent){GR.sent=1;GR.write()}}
 async function grpDeck(){const g=G(),H=hs();if(grpLoading||deck.length||!H||!H.deck)return;grpLoading=true;
   try{const s=await DB.doc('rooms/'+g.code).get(),d=s.exists?s.data():null;
     if(d&&d.ready===true&&d.nonce===H.deck){const list=await readCards('rooms/'+g.code,Number.isInteger(d.n)?d.n:0);if(list.length>=4){deck=list;g.nonce=d.nonce;g.deckName=String(d.name||'').slice(0,60)}}}catch(e){}
@@ -473,10 +473,10 @@ function grpHost(){const g=G();if(!g.order.length||g.win||!g.secret)return;const
   const act=o.filter(s=>{const p=st(s);return !(p&&p.round===g.round&&p.out)});
   if(act.length===1){g.win={slot:act[0],how:'last'};g.wins[act[0]]=(g.wins[act[0]]||0)+1;return}
   const c=g.turn,p=st(c),seen=g.endsSeen[c]||0;
-  const gone=!p&&Date.now()-(g.tAt||0)>TURN_MS+20000;
+  const gone=!p&&Date.now()-(g.tAt||0)>(g.tl?g.tl*1000:TURN_MS)+20000;
   if(!c||gone||(p&&p.round===g.round&&(p.out||p.ends>seen))){if(p&&p.round===g.round)g.endsSeen[c]=p.ends;
     const k=o.indexOf(c);for(let j=1;j<=o.length;j++){const nx=o[(k+j)%o.length],q=st(nx);if(q&&!(q.round===g.round&&q.out)){if(nx!==c||!p){g.turn=nx;g.tseq++;g.tAt=Date.now()}break}}}}
-async function grpHostRoom(b,team){leaveRoom();const g=grpNew('h',newCode());g.team=!!team;g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b);S.view='game';saveState();render();
+async function grpHostRoom(b,team){leaveRoom();const g=grpNew('h',newCode());g.team=!!team;g.tl=myTl();g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b);S.view='game';saveState();render();
   if(!await caps()){g.err='unavail';render();return}
   try{g.nonce=await uploadPack('rooms/'+g.code,{...b,cards:deck},{grp:1},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'})}catch(e){g.err='upload';render();return}
   try{g.phase='room';await grpConnect();pubG();saveState();render();qinvSend(g)}catch(e){g.err='unavail';render()}}
@@ -945,7 +945,7 @@ const QA0=()=>({ask:null,ans:null,inq:null,seenAsk:null,seenAns:null,qlog:[],dra
 function resetNet(g,round){Object.assign(g,{round,secret:null,down:[],hist:[],notes:'',q:0,ends:0,guess:null,reply:null,seenGuess:null,seenReply:null,result:null,guessing:false,...QA0()})}
 function pub(){const g=G();if(!R||!g||g.kind!=='net')return;
   R.presence({gw:1,role:g.role,name:(S.me||'').slice(0,24),round:g.round,ready:!!g.secret,ends:g.ends,left:deck.length-g.down.length,q:g.q,deck:g.nonce||'',guess:g.guess,reply:g.reply,ask:g.ask||null,ans:g.ans||null,
-    tm:g.tm!==false,em:g.em||null,dl:g.dl||0,tp:g.tp==null?null:g.tp,mode:g.role==='h'?g.mode||'reg':null,
+    tm:g.tm!==false,em:g.em||null,dl:g.dl||0,tp:g.tp==null?null:g.tp,mode:g.role==='h'?g.mode||'reg':null,tl:g.role==='h'?g.tl||0:0,
     dn:g.mode==='pow'?g.down:null,fz:g.mode==='pow'?g.fz||0:0,bs:g.mode==='blur'?g.secret||'':''}).catch(()=>{});}
 function readOpp(){
   const g=G();if(!R||!g)return null;const want=g.role==='h'?'g':'h';
@@ -956,16 +956,16 @@ function readOpp(){
     reply:rp&&typeof rp.seq==='number'?{seq:rp.seq,ok:rp.ok===true,secret:s(rp.secret,24),last:rp.last===1}:null,
     ask:o(x.ask)&&typeof x.ask.seq==='number'&&(s(x.ask.t,120).trim()||okImg(x.ask.img))?{seq:x.ask.seq,t:s(x.ask.t,120).trim(),img:okImg(x.ask.img)?x.ask.img:undefined}:null,
     ans:o(x.ans)&&typeof x.ans.seq==='number'?{seq:x.ans.seq,yes:x.ans.yes===true}:null,
-    mode:typeof x.mode==='string'&&MODES[x.mode]?x.mode:null,dn:Array.isArray(x.dn)?x.dn.filter(v=>typeof v==='string').slice(0,300).map(v=>v.slice(0,24)):[],
+    mode:typeof x.mode==='string'&&MODES[x.mode]?x.mode:null,tl:TLS.includes(x.tl)?x.tl:0,dn:Array.isArray(x.dn)?x.dn.filter(v=>typeof v==='string').slice(0,300).map(v=>v.slice(0,24)):[],
     fz:typeof x.fz==='number'?x.fz:0,bs:s(x.bs,24),em:o(x.em)&&typeof x.em.seq==='number'&&EMO_ALL.includes(x.em.e)?{e:x.em.e,seq:x.em.seq}:null,
-    tm:x.tm!==false,dl:typeof x.dl==='number'?x.dl:0,tp:typeof x.tp==='number'&&x.tp>=0&&x.tp<=TURN_MS?x.tp:null};
+    tm:x.tm!==false,dl:typeof x.dl==='number'?x.dl:0,tp:typeof x.tp==='number'&&x.tp>=0&&x.tp<=TLMAX?x.tp:null};
 }
 function onRoom(){
   const g=G();if(!g||g.kind!=='net')return;
   opp=readOpp();
   if(opp&&g.emSeen==null)g.emSeen=opp.em?.seq||0;else if(opp?.em&&opp.em.seq!==g.emSeen){g.emSeen=opp.em.seq;floatEmo(opp.em.e,opp.name)}
   if(opp&&g.role==='g'&&opp.round&&opp.round!==g.round)resetNet(g,opp.round);
-  if(opp&&g.role==='g'&&opp.mode&&g.mode!==opp.mode)g.mode=opp.mode;
+  if(opp&&g.role==='g'&&opp.mode&&g.mode!==opp.mode)g.mode=opp.mode;if(opp&&g.role==='g'&&opp.tl)g.tl=opp.tl;
   // deal my own secret at random once both players are here and the deck is in
   if(opp&&deck.length>=2&&!g.secret&&(g.role==='h'||opp.round===g.round)){g.secret=rnd(deck).id;g.show=true;S.reveal=true;g.pw=dealPow();g.pwUsed=[];drawData=null}
   // the friend froze me: skip my turn
@@ -1001,7 +1001,7 @@ async function enterRoom(){
 }
 function leaveRoom(){grpLeave();offs.forEach(f=>{try{f()}catch(e){}});offs=[];try{R?.leave()}catch(e){}R=null;opp=null;oppKey='';metaSeen=null}
 async function hostRoom(b,code){
-  leaveRoom();const g=netG('h',code||newCode());g.mode=MODES[S.mode]&&!MODES[S.mode].only?S.mode:'reg';g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b,b.id==='tour');S.view='game';saveState();render();
+  leaveRoom();const g=netG('h',code||newCode());g.mode=MODES[S.mode]&&!MODES[S.mode].only?S.mode:'reg';g.tl=myTl();g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b,b.id==='tour');S.view='game';saveState();render();
   if(!await caps()){g.err='unavail';render();return}
   try{
     if(NET!=='p2p')g.nonce=await uploadPack('rooms/'+g.code,{...b,cards:deck},{},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'});
@@ -1751,13 +1751,15 @@ function playDlg(){const b=board(S.open);if(!b)return '';const p=dlg.p,m=MODES[S
     bot:'<p>שואלים את הבוט והוא שואל אתכם, בתורות.</p>'+go('aibot','🤖 התחלה'),
     aki:'<p>חושבים על דמות מהחבילה, והמחשב מנסה לגלות מי זו — ולומד מכל טעות.</p>'+go('aiaki','🔮 התחלה')};
   return `<h2 id="dt">${it[1]} ${it[2]}</h2>${modeNote}${B[p]||''}<div class="row"><button class="btn" data-act="playpick" data-p="">→ חזרה לכל המשחקים</button></div>`}
+const tlName=s=>s===60?'דקה':s%60?s+' שניות':(s/60)+' דקות';
+function tlPicker(){const v=myTl();return `<div class="choice"><h2>⏱️ זמן לכל תור</h2><div class="chips" role="group" aria-label="זמן לכל תור">${TLS.map(s=>`<button class="cntb" data-act="tl" data-s="${s}" aria-pressed="${s===v}">${tlName(s)}</button>`).join('')}</div><p class="note" style="margin:10px 0 0">כשהזמן נגמר, התור עובר לשחקן הבא. לא מפסידים, רק מפסידים את התור. (בבליץ ובסיבוב מהיר יש זמן משלהם.)</p></div>`}
 function setSummary(b){const n=b.cards.length,k=+S.cnt||0,m=MODES[S.mode]?S.mode:'reg',pk=pickIds(b).length;
   const c=n<=12?`🃏 כל ${n} הקלפים`:k===-1?(pk>=4&&pk<n?`✋ ${pk} קלפים שבחרתם`:`🃏 כל ${n} הקלפים`):k>0&&k<n?`🎲 ${k} קלפים בהגרלה`:`🃏 כל ${n} הקלפים`;
-  return `<span>${c}</span><span>${MODES[m].e} ${MODES[m].n}</span>`}
+  return `<span>${c}</span><span>${MODES[m].e} ${MODES[m].n}</span>${m==='blitz'||m==='fast'?'':`<span>⏱️ ${tlName(myTl())}</span>`}`}
 function mixNote(){const s=Object.values(dlg?.sel||{}),n=s.reduce((a,x)=>a+x,0);return s.length?`נבחרו ${s.length} חבילות · ${n} קלפים${n>MAXC?` · המחשב יגריל ${MAXC} מתוכם`:''}`:'בחרו לפחות שתי חבילות'}
 const DLGX={
   play:playDlg,
-  set:()=>{const b=board(S.open);if(!b)return '';return `<h2 id="dt">⚙️ הגדרות המשחק</h2>${cntPicker(b)||'<p class="note">בחבילה הזו משחקים עם כל הקלפים.</p>'}<div style="height:12px"></div>${modePicker()}<div class="row"><button class="btn pri" data-act="close">סיום</button></div>`},
+  set:()=>{const b=board(S.open);if(!b)return '';return `<h2 id="dt">⚙️ הגדרות המשחק</h2>${cntPicker(b)||'<p class="note">בחבילה הזו משחקים עם כל הקלפים.</p>'}<div style="height:12px"></div>${modePicker()}<div style="height:12px"></div>${tlPicker()}<div class="row"><button class="btn pri" data-act="close">סיום</button></div>`},
   share:()=>{const b=board(S.open);if(!b)return '';return `<h2 id="dt">📤 שמירה ושיתוף</h2><p class="note">"קוד העברה" שולח את החבילה לטלפון אחר: מקלידים שם את הקוד${NET==='p2p'?' בזמן שהמסך כאן פתוח':''}. אפשר גם לשמור אותה כקובץ ולשלוח בוואטסאפ או במייל.</p><div class="row"><button class="btn blue" data-act="xfer">🔑 קוד העברה</button><button class="btn" data-act="tofile">💾 שמירה לקובץ</button>${CAN_SHARE?'<button class="btn" data-act="sendpack">📨 שליחה…</button>':''}${ONC?`<button class="btn" data-act="push">${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button>`:''}</div>${pubRow(b)}<div class="row"><button class="btn" data-act="close">סגירה</button></div>`},
   newp:()=>`<h2 id="dt">➕ חבילה חדשה</h2><div class="pgrid">${[['new','🖼️','מתמונות','מעלים תמונות וכותבים שמות'],['newcam','📸','מצילומים','מצלמים את החברים או המשפחה'],...(FB_CONFIG?[['gendlg','✨','בינה מלאכותית','כותבים נושא, והחבילה נבנית לבד']]:[]),['mixdlg','🔀','שילוב חבילות','מחברים כמה חבילות לאחת'],['pickjson','📂','ייבוא מקובץ','קובץ חבילה שקיבלתם'],['recvdlg','🔑','קבלה בקוד','קוד העברה ממכשיר אחר']].map(i=>ptile(i[0],i[1],i[2],i[3],['new','newcam','pickjson'].includes(i[0])?'data-cl="1"':'')).join('')}</div><div class="row"><button class="btn" data-act="close">סגירה</button></div>`,
   mix:()=>{const sel=dlg.sel||{},mine=boards.filter(b=>b.cards.length),recs=REC.filter(r=>!boards.some(b=>b.rec===r.f));
@@ -1784,6 +1786,7 @@ const PLAY_ACTS={
       dlg=null;S.open=b.id;S.view='open';S.tab='mine';saveState();render();scrollTo(0,0);toast(cards.length>MAXC?`🔀 החבילה מוכנה! הוגרלו ${MAXC} מתוך ${cards.length} קלפים`:`🔀 החבילה מוכנה, עם ${list.length} קלפים`)}
     catch(e){d.err='לא הצלחתי לטעון את אחת החבילות. בדקו את החיבור לאינטרנט ונסו שוב.';render()}},
   rcat(el){S.rcat=el.dataset.c;saveState();render()},
+  tl(el){S.tl=+el.dataset.s;saveState();render()},
   pkres(){const b=board(S.open);if(!b)return;S.pick=S.pick||{};const ids=new Set(pickIds(b));document.querySelectorAll('.pk:not([hidden])').forEach(e=>{ids.add(e.dataset.id);e.setAttribute('aria-pressed','true')});S.pick[b.id]=[...ids];const nt=document.getElementById('pkn');if(nt)nt.textContent=pickNote(b);saveState()},
   tvdlg(){dlg={k:'tv'};render();document.getElementById('tvcode')?.focus()},
   dotv(){const c=(document.getElementById('tvcode')?.value||'').toLowerCase().replace(/[^a-z0-9]/g,''),m=document.getElementById('tvmsg');if(c.length!==5){if(m){m.hidden=false;m.textContent='קוד חדר הוא 5 תווים'}return}tvStart(c)},
@@ -1938,7 +1941,7 @@ const A={
   invite(){}, // the link itself opens WhatsApp
   async copylink(){const m=document.getElementById('cmsg');try{await navigator.clipboard.writeText(inviteURL());m.textContent='הקישור הועתק!'}catch(e){m.textContent=inviteURL()}},
   async copycode(){const m=document.getElementById('cmsg');try{await navigator.clipboard.writeText(G().code.toUpperCase());m.textContent='הועתק!'}catch(e){m.textContent='סמנו את הקוד והעתיקו ידנית'}},
-  pass(){const b=board(S.open);if(!b||b.cards.length<4)return;const sub=useDeck(b);S.g={kind:'pass',sub,mode:MODES[S.mode]?S.mode:'reg',boardId:b.id,players:[newPP(),newPP()]};dealPass(S.g);S.view='game';saveState();render();scrollTo(0,0)},
+  pass(){const b=board(S.open);if(!b||b.cards.length<4)return;const sub=useDeck(b);S.g={kind:'pass',sub,mode:MODES[S.mode]?S.mode:'reg',tl:myTl(),boardId:b.id,players:[newPP(),newPP()]};dealPass(S.g);S.view='game';saveState();render();scrollTo(0,0)},
   ready(){const g=G();if(g.stage==='deal'){g.cover='show'}else g.cover=false;saveState();render()},
   seen(){const g=G();if(g.stage==='deal'){if(g.turn===0){g.turn=1;g.cover='pass'}else{g.turn=0;g.stage='play';g.cover='pass'}}else g.cover=false;saveState();render()},
   seenNet(){S.reveal=false;saveState();render()},
@@ -2160,7 +2163,7 @@ async function start(d){
     ls.set('gw-migrated','1');
   }
   let saved=d&&d.view?d:null;if(!saved){try{saved=JSON.parse(ls.get('gw-state')||'null')}catch(e){}}
-  if(saved&&typeof saved==='object'){for(const k of ['view','tab','open','names','me','g','reveal','mode','tour','cnt','pick','rcat','fpo'])if(k in saved)S[k]=saved[k]}
+  if(saved&&typeof saved==='object'){for(const k of ['view','tab','open','names','me','g','reveal','mode','tour','cnt','pick','rcat','fpo','tl'])if(k in saved)S[k]=saved[k]}
   if(!['home','edit','open','game','tour','prof'].includes(S.view))S.view='home';
   if((S.view==='edit'||S.view==='open')&&!board(S.open))S.view='home';
   const g=S.g;
@@ -2201,7 +2204,7 @@ const EN={
 'צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.':'Make a room and send a friend the code. Each of you plays on your own phone.','חדר ל-3 או 4 שחקנים. כל אחד מנחש את הדמות של הבא בתור.':'A room for 3 or 4 players. Each one guesses the character of the next player.','ארבעה שחקנים בשתי קבוצות. כל קבוצה מנסה לגלות את הדמות של הקבוצה השנייה.':'Four players in two teams. Each team tries to find the other team\'s character.',
 'עד 16 שחקנים בטבלת נוקאאוט. כל זוג משחק בטלפונים שלו, והמנצח עולה לשלב הבא עד הגמר.':'Up to 16 players in a knockout table. Each pair plays on their phones, and the winner moves on until the final.','שואלים את הבוט והוא שואל אתכם, בתורות.':'You ask the bot and it asks you, taking turns.','חושבים על דמות מהחבילה, והמחשב מנסה לגלות מי זו — ולומד מכל טעות.':'Think of a character from the pack, and the computer tries to find out who it is, learning from every mistake.',
 'לא חל על סוג המשחק הזה, אז משחקים רגיל.':'doesn\'t apply to this kind of game, so you play the regular way.','מצב המשחק':'The game mode','מצב משחק:':'Game mode:',
-'הגדרות המשחק':'Game settings','⚙️ הגדרות המשחק':'⚙️ Game settings','בחבילה הזו משחקים עם כל הקלפים.':'This pack is played with all the cards.','כמה קלפים במשחק?':'How many cards in the game?','לבחור בעצמי':'Choose myself','✋ לבחור בעצמי':'✋ Choose myself','סימון התוצאות':'Select results','סימון הכל':'Select all','ניקוי':'Clear','🔎 חיפוש לפי שם':'🔎 Search by name','חיפוש דמות':'Search character',
+'הגדרות המשחק':'Game settings','⏱️ זמן לכל תור':'⏱️ Time per turn','דקה':'1 minute','כשהזמן נגמר, התור עובר לשחקן הבא. לא מפסידים, רק מפסידים את התור. (בבליץ ובסיבוב מהיר יש זמן משלהם.)':'When time runs out, the turn passes to the next player. You don\'t lose the game, only the turn. (Blitz and Speed round have their own timers.)','⚙️ הגדרות המשחק':'⚙️ Game settings','בחבילה הזו משחקים עם כל הקלפים.':'This pack is played with all the cards.','כמה קלפים במשחק?':'How many cards in the game?','לבחור בעצמי':'Choose myself','✋ לבחור בעצמי':'✋ Choose myself','סימון התוצאות':'Select results','סימון הכל':'Select all','ניקוי':'Clear','🔎 חיפוש לפי שם':'🔎 Search by name','חיפוש דמות':'Search character',
 'רגיל':'Regular','קלפי כוח':'Power cards','פרצוף מטושטש':'Blurry face','שאלה מצוירת':'Drawn question','סיבוב מהיר':'Speed round','בליץ':'Blitz','שתי דמויות':'Two characters','מצב משחק':'Game mode',
 'המשחק הרגיל: שואלים, מורידים קלפים ומנחשים.':'The regular game: ask, flip down cards and guess.','לכל שחקן 60 שניות לכל המשחק. השעון רץ רק בתור שלו, וכל שאלה עולה 5 שניות. נגמר לך הזמן — הפסדת.':'Each player has 60 seconds for the whole game. The clock runs only on your turn, and each question costs 5 seconds. Out of time, you lose.','לכל תור רק 20 שניות! שואלים מהר, מורידים קלפים מהר — וכשהזמן נגמר, התור עובר.':'Only 20 seconds per turn! Ask fast, flip fast, and when time is up the turn passes.',
 'לכל שחקן שתי דמויות סודיות, וצריך לגלות את שתיהן. על כל שאלה עונים לגבי שתיהן (למשל: "כן ולא"). ניחוש נכון מגלה דמות אחת, ניחוש שגוי מפסיד. רק במסך משותף.':'Each player has two secret characters, and you must find both. Answer every question about both (for example: "yes and no"). A right guess finds one character, a wrong guess loses. Shared screen only.',
@@ -2227,7 +2230,7 @@ const ENP=[[/^נשארו (\d+)$/,'$1 left'],[/^בחבילה (\d+) דמויות\.
   [/^שחקן (\d)$/,'Player $1'],[/^(\d+) קלפים · (\d+) שאלות$/,'$1 cards · $2 questions'],[/^(\d+) שחקנים בחדר · המארח מתחיל את המשחק מהטלפון שלו$/,'$1 players in the room · the host starts the game from their phone'],[/^🎓 משחק מודרך · נשארו (\d+)$/,'🎓 Guided game · $1 left'],
   [/^השם שלו מתחיל באות "(.)"\?$/,'Does its name start with "$1"?'],[/^יש בשם שלו יותר מ-(\d+) אותיות\?$/,'Does its name have more than $1 letters?'],[/^יש בשם שלו את האות "(.)"\?$/,'Does its name have the letter "$1"?'],[/^זה (.+)\?$/,'Is it $1?'],
   [/^שאלתם: "(.+)" והמחשב ענה$/,'You asked: "$1" and the computer answered'],[/^נשארו (\d+) קלפים\. אפשר לשאול עוד שאלה, או לנסות לנחש\. במשחק אמיתי ניחוש שגוי מפסיד!$/,'$1 cards left. Ask another question or try a guess. In a real game a wrong guess loses!'],
-  [/^(.+) ניצח\/ה!$/,'$1 wins!'],[/^התור של (.+)$/,'$1\'s turn'],[/^(.+), הדמות הסודית שלך היא$/,'$1, your secret character is'],[/^(.+), שתי הדמויות הסודיות שלך הן$/,'$1, your two secret characters are'],[/^העבירו את המכשיר אל (.+)$/,'Pass the device to $1'],[/^חדר (\S+)$/,'Room $1'],[/^(\d+) שניות$/,'$1 seconds'],[/^🔀 החבילה מוכנה, עם (\d+) קלפים$/,'🔀 The pack is ready, with $1 cards'],[/^🔀 החבילה מוכנה! הוגרלו (\d+) מתוך (\d+) קלפים$/,'🔀 The pack is ready! $1 of $2 cards picked at random'],
+  [/^(.+) ניצח\/ה!$/,'$1 wins!'],[/^התור של (.+)$/,'$1\'s turn'],[/^(.+), הדמות הסודית שלך היא$/,'$1, your secret character is'],[/^(.+), שתי הדמויות הסודיות שלך הן$/,'$1, your two secret characters are'],[/^העבירו את המכשיר אל (.+)$/,'Pass the device to $1'],[/^חדר (\S+)$/,'Room $1'],[/^(\d+) שניות$/,'$1 seconds'],[/^(\d+) דקות$/,'$1 minutes'],[/^⏱️ (\d+) דקות$/,'⏱️ $1 min'],[/^⏱️ דקה$/,'⏱️ 1 min'],[/^⏱️ הזמן של (.+) נגמר, התור עובר$/,'⏱️ $1\'s time is up, the turn passes'],[/^🔀 החבילה מוכנה, עם (\d+) קלפים$/,'🔀 The pack is ready, with $1 cards'],[/^🔀 החבילה מוכנה! הוגרלו (\d+) מתוך (\d+) קלפים$/,'🔀 The pack is ready! $1 of $2 cards picked at random'],
   [/^👯 מצאת (\d) מתוך 2 הדמויות של (.+?)(: .*)?$/,(m,a,b,c)=>`👯 You found ${a} of ${b}'s 2 characters${c||''}`],[/^🎯 נכון! (.+) היא אחת הדמויות\. נשארה עוד אחת$/,'🎯 Right! $1 is one of the characters. One more to go']];
 const ENK=Object.keys(EN).filter(k=>k.length>=8).sort((a,b)=>b.length-a.length);
 const HEB=/[\u0590-\u05FF]/;
