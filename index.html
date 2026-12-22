@@ -244,6 +244,12 @@ details.pan>summary{cursor:pointer;font-weight:700;font-size:20px;list-style:non
 .tvq{font:800 clamp(28px,4.5vw,60px)/1.2 Rubik,sans-serif;margin:8px 0 14px}.tvq img{max-width:100%;max-height:34vh;border-radius:14px;background:#fff}
 .tva{display:inline-block;padding:6px 34px;border-radius:999px;font:800 clamp(30px,5vw,64px) Rubik,sans-serif}.tva.y{background:var(--ok)}.tva.n{background:var(--acc)}
 .tvp{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:8px 12px;border-radius:12px;margin-bottom:6px;background:#0001}.tvp span{font-size:14px;color:var(--soft)}.tvp em{grid-row:1/3;grid-column:2;align-self:center;font-style:normal;font-weight:800;font-size:20px}.tvp.now{background:var(--sun);color:var(--cink)}.tvp.now span{color:#333}.tvp.out{opacity:.5}
+.board>.pan{margin-bottom:12px}.votes{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.bgrid{display:grid;gap:clamp(4px,1vw,10px);grid-template-columns:repeat(var(--n),minmax(0,1fr));max-width:620px;margin:14px auto 0}
+.bcell{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:flex;flex-direction:column;aspect-ratio:3/4;border:3px solid var(--ink);border-radius:12px;overflow:hidden;background:var(--card)}.bcell .ph{flex:1;min-height:0;display:block;overflow:hidden}.bcell img{width:100%;height:100%;object-fit:cover;display:block}
+.bcell b{font:700 clamp(10px,2.4vw,14px)/1.2 Rubik,sans-serif;text-align:center;color:var(--cink);padding:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bcell:focus-visible{outline:4px solid var(--acc);outline-offset:2px}
+.bcell.on{border-color:var(--ok)}.bcell.on::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;background:#1f9d5599;color:#fff;font:800 clamp(34px,9vw,72px) Rubik,sans-serif}
+.bcall{display:flex;align-items:center;gap:14px}.bcall small{display:block;font-size:15px;color:#fffd}.bcall b.notr{font-size:clamp(22px,4vw,32px);color:#fff}.ask .chips{align-items:center;margin-top:12px;color:#fff}
+.bhist{display:flex;flex-wrap:wrap;gap:8px}.bhist .mini{width:64px}.tvcall{display:flex;align-items:center;justify-content:center;gap:28px;flex-wrap:wrap}.tvcall .mini{width:clamp(180px,24vw,320px)}.tvcall .mini b{display:none}.tvw .bhist .mini{width:clamp(74px,8vw,110px)}
 @media(prefers-reduced-motion:reduce){.in,.btn{transition:none}.conf{display:none}}
 </style>
 </head>
@@ -318,7 +324,7 @@ function timerLeft(){const g=G(),now=Date.now();if(!g||g.result||!timerOn())retu
   if(myTurn()&&g.tkey!==g.ends+'/'+opp.ends)return {ms:g.mode==='fast'?(g.bk??FAST):tms(g)};const src=myTurn()?g:opp;if(!src)return null;if(src.tp!=null)return {ms:src.tp,paused:true};return src.dl?{ms:src.dl-now}:null}
 function showTimer(){const el=document.getElementById('tmr');if(!el)return;const t=timerLeft();if(!t){el.hidden=true;return}
   const s=Math.max(0,Math.ceil(t.ms/1000));el.hidden=false;el.textContent=`${t.paused?'⏸':'⏱'} ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;el.classList.toggle('low',!t.paused&&s<=15)}
-function tick(){const g=G();if(g&&g.kind==='head'&&S.view==='game'){headTick(g,Date.now());return}if(!g||S.view!=='game'||g.result||!timerOn()){showTimer();return}const now=Date.now();
+function tick(){const g=G();if(g?.kind==='pty')return;if(g&&g.kind==='head'&&S.view==='game'){headTick(g,Date.now());return}if(!g||S.view!=='game'||g.result||!timerOn()){showTimer();return}const now=Date.now();
   if(g.kind==='grp'){if(grpMyTurn()){const H=hs();if(g.tkey!==H.tseq){g.tkey=H.tseq;g.dl=now+(H.tl?H.tl*1000:TURN_MS);g.tp=null;pubG();saveState()}
     const waiting=(g.ask&&g.seenAns!==g.ask.seq)||(g.guess&&!g.gres);
     if(waiting&&g.tp==null){g.tp=Math.max(0,g.dl-now);pubG()}else if(!waiting&&g.tp!=null){g.dl=now+g.tp;g.tp=null;pubG()}
@@ -336,7 +342,7 @@ function tick(){const g=G();if(g&&g.kind==='head'&&S.view==='game'){headTick(g,D
   }
   showTimer()}
 setInterval(tick,1000);
-function netPing(){if(document.visibilityState==='hidden')return;try{R?.ping?.()}catch(e){}try{GR?.write()}catch(e){}if(G()?.kind==='net'&&R)onRoom();if(G()?.kind==='grp'&&GR)onGrp()}
+function netPing(){if(document.visibilityState==='hidden')return;try{R?.ping?.()}catch(e){}try{GR?.write()}catch(e){}try{PR?.write()}catch(e){}if(G()?.kind==='net'&&R)onRoom();if(G()?.kind==='grp'&&GR)onGrp()}
 document.addEventListener('visibilitychange',netPing);addEventListener('pageshow',netPing);addEventListener('online',netPing);
 const bTimers={};
 function saveBoard(b){b.at=Date.now();colSoon(b);clearTimeout(bTimers[b.id]);bTimers[b.id]=setTimeout(async()=>{const ok=await Store.put(b);if(ok===false&&!saveWarn){saveWarn=true;render()}},300)}
@@ -394,11 +400,20 @@ const GSLOTS=['h','g1','g2','g3'];
 let GR=null,grpKey='',grpLoading=false;
 function grpNew(role,code){return {kind:'grp',role,code,slot:role==='h'?'h':null,sid:uid(),boardId:null,nonce:'',deckName:'',round:0,secret:null,down:[],hist:[],notes:'',q:0,ends:0,show:true,guessing:false,err:'',prog:0,phase:'conn',
   ask:null,ans:null,inq:null,seenAsk:null,seenAns:null,guess:null,reply:null,seenGuess:null,seenReply:null,gres:null,out:false,won:0,qlog:[],qk:[],draft:'',dl:0,tp:null,tkey:null,
-  order:[],turn:'',tseq:0,wins:{},win:null,names:{},endsSeen:{},wsfx:0,team:false,chat:[],cdraft:'',dnT:0,em:null}}
-function grpReset(g,round){Object.assign(g,{round,secret:null,down:[],hist:[],notes:'',q:0,ends:0,guessing:false,ask:null,ans:null,inq:null,seenAsk:null,seenAns:null,guess:null,reply:null,seenGuess:null,seenReply:null,gres:null,out:false,won:0,qlog:[],qk:[],draft:'',dl:0,tp:null,tkey:null})}
+  order:[],turn:'',tseq:0,wins:{},win:null,names:{},endsSeen:{},wsfx:0,team:false,chat:[],cdraft:'',dv:[],em:null}}
+function grpReset(g,round){Object.assign(g,{round,secret:null,down:[],hist:[],notes:'',q:0,ends:0,guessing:false,ask:null,ans:null,inq:null,seenAsk:null,seenAns:null,guess:null,reply:null,seenGuess:null,seenReply:null,gres:null,out:false,won:0,qlog:[],qk:[],draft:'',dl:0,tp:null,tkey:null,dv:[]})}
+/* 2 vs 2: the board both team mates share. Every card has its own counter (odd = face down). A flip adds 1 and the
+   higher counter wins, so flips made at the same moment are all kept and the phones' clocks do not matter. */
+function teamMark(g){const s=new Set(g.down);g.dv=deck.map((c,i)=>{const v=g.dv?.[i]||0;return (v%2===1)===s.has(c.id)?v:v+1})}
+function teamMerge(g,dv){const ch=new Set();g.dv=deck.map((c,i)=>{const a=g.dv?.[i]||0,b=dv[i]||0;if(b<=a)return a;if(a%2!==b%2)ch.add(c.id);return b});
+  if(!ch.size)return;g.down=[...g.down.filter(id=>!ch.has(id)),...deck.filter((c,i)=>ch.has(c.id)&&g.dv[i]%2===1).map(c=>c.id)];g.hist=g.hist.filter(h=>typeof h==='object'||!ch.has(h))}
+/* only flipped cards and card counts changed: update them in place, so a tap in progress is not lost */
+function grpSoft(){const g=G(),s=new Set(g.down);document.querySelectorAll('#grid .card').forEach(el=>{const d=s.has(el.dataset.id);if(el.classList.contains('down')!==d){el.classList.toggle('down',d);el.setAttribute('aria-pressed',d)}});
+  const left=deck.length-g.down.length,l=document.getElementById('left'),u=document.getElementById('undo');if(l)l.textContent='נשארו '+left;if(u)u.disabled=!g.hist.length;
+  document.querySelectorAll('[data-left]').forEach(e=>{const k=e.dataset.left,n=k===g.slot?left:gp(k)?.left;if(n!=null)e.textContent=n+' קלפים'})}
 const gp=s=>GR?.ps?.[s]||null;
 const teamOf=s=>s==='h'||s==='g2'?0:1,mate=s=>({h:'g2',g2:'h',g1:'g3',g3:'g1'})[s],TEAMN=['🔵 הכחולים','🔴 האדומים'];
-function hs(){const g=G();if(!g)return null;return g.role==='h'?{sd:g.sd||0,order:g.order,turn:g.turn,tseq:g.tseq,wins:g.wins,win:g.win,round:g.round,deck:g.nonce,names:g.names,team:!!g.team}:gp('h')}
+function hs(){const g=G();if(!g)return null;return g.role==='h'?{sd:g.sd||0,order:g.order,turn:g.turn,tseq:g.tseq,wins:g.wins,win:g.win,round:g.round,deck:g.nonce,names:g.names,team:!!g.team,tl:g.tl||0}:gp('h')}
 const gname=s=>{const g=G();if(s===g?.slot)return S.me||'אני';return gp(s)?.name||hs()?.names?.[s]||'שחקן'};
 const grpMyTurn=()=>{const g=G(),H=hs();return !!(g&&H&&H.round===g.round&&H.turn===g.slot&&!H.win&&!g.out&&g.secret)};
 const grpTarget=()=>{const g=G(),o=hs()?.order||[],i=o.indexOf(g.slot);return i<0||o.length<2?null:o[(i+1)%o.length]};
@@ -415,7 +430,7 @@ function grpRead(x){if(!x||typeof x!=='object'||x.gw!==2)return null;const s=(v,
     order:Array.isArray(x.order)?x.order.filter(v=>GSLOTS.includes(v)).slice(0,4):[],turn:s(x.turn,3),tseq:I(x.tseq),sd:I(x.sd),deck:s(x.deck,40),
     wins:o(x.wins)?Object.fromEntries(GSLOTS.map(k=>[k,I(x.wins[k])])):{},win:o(x.win)&&GSLOTS.includes(x.win.slot)?{slot:x.win.slot,how:s(x.win.how,8),by:s(x.win.by,3)}:null,
     names:o(x.names)?Object.fromEntries(GSLOTS.map(k=>[k,s(x.names[k],24)])):{},team:x.team===true,tl:TLS.includes(x.tl)?x.tl:0,
-    dn:Array.isArray(x.dn)?x.dn.filter(v=>typeof v==='string').slice(0,60).map(v=>v.slice(0,24)):null,dnT:typeof x.dnT==='number'?x.dnT:0,
+    dv:Array.isArray(x.dv)?x.dv.slice(0,MAXC).map(v=>Number.isInteger(v)&&v>0?v:0):null,
     chat:Array.isArray(x.chat)?x.chat.filter(m=>m&&typeof m.t==='string'&&typeof m.seq==='number').slice(-12).map(m=>({t:m.t.slice(0,100),seq:m.seq})):[],
     em:o(x.em)&&typeof x.em.seq==='number'&&EMO_ALL.includes(x.em.e)?{e:x.em.e,seq:x.em.seq}:null}}
 async function grpConnect(){const g=G(),col=fs.collection(`rooms/${g.code}/p`);
@@ -436,7 +451,7 @@ async function grpConnect(){const g=G(),col=fs.collection(`rooms/${g.code}/p`);
 }
 function grpLeave(){if(!GR)return;clearInterval(GR.hb);clearInterval(GR.st);clearTimeout(GR.wT);try{GR.unsub()}catch(e){}removeEventListener('pagehide',GR.bye);GR.bye();GR=null;grpKey=''}
 function pubG(){const g=G();if(!GR||!g||g.kind!=='grp')return;const before=JSON.stringify(GR.mine);
-  Object.assign(GR.mine,{name:(S.me||'').slice(0,24),round:g.round,ready:!!g.secret,ends:g.ends,left:deck.length-g.down.length,q:g.q,ask:g.ask||null,ans:g.ans||null,guess:g.guess||null,reply:g.reply||null,out:!!g.out,won:g.won||0,dl:g.dl||0,tp:g.tp==null?null:g.tp,dn:g.team?g.down:null,dnT:g.dnT||0,chat:g.chat||[],em:g.em||null,
+  Object.assign(GR.mine,{name:(S.me||'').slice(0,24),round:g.round,ready:!!g.secret,ends:g.ends,left:deck.length-g.down.length,q:g.q,ask:g.ask||null,ans:g.ans||null,guess:g.guess||null,reply:g.reply||null,out:!!g.out,won:g.won||0,dl:g.dl||0,tp:g.tp==null?null:g.tp,dv:g.team?g.dv||[]:null,chat:g.chat||[],em:g.em||null,
     ...(g.role==='h'?{sd:g.sd||0,order:g.order,turn:g.turn||'',tseq:g.tseq,wins:g.wins,win:g.win||null,deck:g.nonce,names:g.names||{},team:!!g.team,tl:g.tl||0}:{})});if(JSON.stringify(GR.mine)!==before||!GR.sent){GR.sent=1;GR.write()}}
 async function grpDeck(){const g=G(),H=hs();if(grpLoading||deck.length||!H||!H.deck)return;grpLoading=true;
   try{const s=await DB.doc('rooms/'+g.code).get(),d=s.exists?s.data():null;
@@ -447,7 +462,7 @@ function onGrp(){const g=G();if(!g||g.kind!=='grp'||!GR)return;const H=hs();if(H
   if(g.role!=='h'&&H&&H.round>g.round&&H.order.includes(g.slot)&&deck.length){grpReset(g,H.round);g.secret=grpSecret(H);g.show=true;S.reveal=true}
   const st=s=>s===g.slot?{round:g.round,ask:g.ask,ans:g.ans,out:g.out}:gp(s);
   if(H&&H.round===g.round&&g.secret&&H.order.includes(g.slot)){
-    if(g.team){const m=gp(mate(g.slot)),lm=m?.chat?.slice(-1)[0];if(m&&m.round===g.round&&m.dn&&m.dnT>(g.dnT||0)){g.down=[...m.dn];g.dnT=m.dnT;g.hist=[]}
+    if(g.team){const m=gp(mate(g.slot)),lm=m?.chat?.slice(-1)[0];if(m&&m.round===g.round&&m.dv&&deck.length)teamMerge(g,m.dv);
       if(m&&g.chatSeen==null)g.chatSeen=lm?.seq||0;else if(lm&&lm.seq!==g.chatSeen){g.chatSeen=lm.seq;sfx('ding')}}
     const a=grpAsker(),t=grpTarget(),A=a&&gp(a),T=t&&gp(t);
     if(A&&A.round===g.round&&A.ask&&A.ask.to===g.slot&&A.ask.seq!==g.seenAsk){if(g.inq?.seq!==A.ask.seq)sfx('ding');g.inq={...A.ask,from:a}}
@@ -463,8 +478,8 @@ function onGrp(){const g=G();if(!g||g.kind!=='grp'||!GR)return;const H=hs();if(H
   if(g.role==='h')grpHost();
   if(H?.win&&H.round===g.round&&g.wsfx!==g.round){g.wsfx=g.round;sfx((H.team?teamOf(H.win.slot)===teamOf(g.slot):H.win.slot===g.slot)?'win':'lose')}
   pubG();
-  const key=JSON.stringify([Object.values(GR.ps).map(p=>({...p,ts:0})),g.secret,g.round,deck.length,g.inq?.seq,g.gres,g.order,g.turn,g.win,g.qlog.length,g.out]);
-  if(key!==grpKey){grpKey=key;saveState();render()}else pill()}
+  const key=JSON.stringify([Object.values(GR.ps).map(p=>({...p,ts:0,dv:0,left:0,dl:0,tp:0})),g.secret,g.round,deck.length,g.inq?.seq,g.gres,g.order,g.turn,g.win,g.qlog.length,g.out]);
+  if(key!==grpKey){grpKey=key;saveState();render()}else{if(document.getElementById('grid')){grpSoft();if(g.team)saveState()}pill()}}
 function grpHost(){const g=G();if(!g.order.length||g.win||!g.secret)return;const o=g.order;
   const st=s=>s===g.slot?{ends:g.ends,out:g.out,won:g.won,round:g.round}:gp(s);
   if(g.team){const tw=(t,how,by)=>{g.win={slot:o.find(s=>teamOf(s)===t),how,by};o.filter(s=>teamOf(s)===t).forEach(s=>g.wins[s]=(g.wins[s]||0)+1)};
@@ -492,7 +507,7 @@ function grpPill(){const g=G();let c='#f2a900',t='מתחבר…';const n=GR?Obje
   pillEl.innerHTML=`<span class="pill" style="--c:${c}" role="status">${t} · <span dir="ltr">${g.code.toUpperCase()}</span></span>`}
 function grpPlayers(){const g=G(),H=hs(),o=H.order;
   return `<div class="pan"><h2>שחקנים</h2>${o.map(s=>{const p=s===g.slot?{left:deck.length-g.down.length,out:g.out,round:g.round}:gp(s),out=p&&p.round===g.round&&p.out;
-    return `<div class="kv${H.turn===s&&!H.win?' now':''}"><span>${H.turn===s&&!H.win?'▶ ':''}${H.team?(teamOf(s)?'🔴 ':'🔵 '):''}${esc(gname(s))}${s===g.slot?' (אני)':''}${out?' ❌':''}${!p?' <span class="note">(מנותק/ת)</span>':''}</span><b>${p?p.left+' קלפים · ':''}${H.wins?.[s]||0} 🏆</b></div>`}).join('')}
+    return `<div class="kv${H.turn===s&&!H.win?' now':''}"><span>${H.turn===s&&!H.win?'▶ ':''}${H.team?(teamOf(s)?'🔴 ':'🔵 '):''}${esc(gname(s))}${s===g.slot?' (אני)':''}${out?' ❌':''}${!p?' <span class="note">(מנותק/ת)</span>':''}</span><b>${p?`<span data-left="${s}">${p.left} קלפים</span> · `:''}${H.wins?.[s]||0} 🏆</b></div>`}).join('')}
     <p class="note" style="margin:8px 0 0">${H.team?'🔵 נגד 🔴: כל קבוצה מנסה לנחש את הדמות של הקבוצה השנייה. כל אחד בתורו שואל את השחקן הבא מהקבוצה השנייה.':'כל אחד מנחש את הדמות של הבא בתור: '+[...o,o[0]].map(s=>esc(gname(s))).join(' ← ')}</p></div>`}
 function grpLog(){const g=G();if(!g.qlog.length)return '';
   return `<div class="pan"><h2>שאלות ותשובות</h2>${g.qlog.slice().reverse().map(x=>`<div class="kv"><span><span class="note">${esc(gname(x.from))} ← ${esc(gname(x.to))}:</span> ${x.img?'<img class="qimg sm" src="'+x.img+'" alt="ציור">':esc(x.t)}</span>${yn(x.yes)}</div>`).join('')}</div>`}
@@ -999,7 +1014,7 @@ async function enterRoom(){
   offs.push(R.onPeers(onRoom,()=>{}),R.onConnection(()=>{pill();onRoom()},()=>{}));
   pub();
 }
-function leaveRoom(){grpLeave();offs.forEach(f=>{try{f()}catch(e){}});offs=[];try{R?.leave()}catch(e){}R=null;opp=null;oppKey='';metaSeen=null}
+function leaveRoom(){grpLeave();ptyLeave();offs.forEach(f=>{try{f()}catch(e){}});offs=[];try{R?.leave()}catch(e){}R=null;opp=null;oppKey='';metaSeen=null}
 async function hostRoom(b,code){
   leaveRoom();const g=netG('h',code||newCode());g.mode=MODES[S.mode]&&!MODES[S.mode].only?S.mode:'reg';g.tl=myTl();g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b,b.id==='tour');S.view='game';saveState();render();
   if(!await caps()){g.err='unavail';render();return}
@@ -1011,7 +1026,7 @@ async function hostRoom(b,code){
 }
 async function joinRoom(code){
   if(NET==='fb'){const g0=netG('g',code);S.g=g0;deck=[];S.view='game';render();
-    if(await caps()){try{const s=await DB.doc('rooms/'+code).get();if(s.exists&&s.data()?.grp){return grpJoin(code)}if(s.exists&&s.data()?.tour){S.g=null;return tourJoin(code)}}catch(e){}}}
+    if(await caps()){try{const s=await DB.doc('rooms/'+code).get();if(s.exists&&s.data()?.grp){return grpJoin(code)}if(s.exists&&PTY[s.data()?.pty]){return ptyJoin(code,s.data().pty)}if(s.exists&&s.data()?.tour){S.g=null;return tourJoin(code)}}catch(e){}}}
   leaveRoom();const g=netG('g',code);S.g=g;deck=[];S.view='game';saveState();render();
   await resumeGuest();
 }
@@ -1039,7 +1054,7 @@ const myTurn=()=>{const g=G();if(!opp)return false;return g.role==='h'?g.ends===
 function netStage(){const g=G();if(g.err||g.phase==='conn'||!deck.length)return 'conn';if(!opp)return 'lobby';if(!g.secret||!opp.ready||opp.round!==g.round)return 'wait';return 'play'}
 
 function pill(){
-  const g=G();if(g&&g.kind==='grp'&&S.view==='game'){grpPill();return}if(!g||g.kind!=='net'||S.view!=='game'){pillEl.innerHTML='';return}
+  const g=G();if(g&&g.kind==='grp'&&S.view==='game'){grpPill();return}if(g?.kind==='pty'&&S.view==='game'){ptyPill();return}if(!g||g.kind!=='net'||S.view!=='game'){pillEl.innerHTML='';return}
   let c='#f2a900',t='מתחבר…';
   if(g.err==='unavail'){c='#ff5a4e';t='אין חיבור'}
   else if(R&&R.connected&&!R.connected()){c='#f2a900';t='מתחבר מחדש…'}
@@ -1105,7 +1120,7 @@ function homeView(){
     ${Store.mode==='mem'||saveWarn?'<p class="warn" style="margin-top:14px">הדפדפן לא מאפשר לשמור כאן — החבילות יישמרו רק כל עוד הדף פתוח. שמרו גיבוי לקובץ כדי לא לאבד אותן.</p>':''}${filePanel()}${cloudPanel()}`
   :gal?`<div role="tabpanel">${galView()}</div>`:recView()}`;
 }
-const REC=[{"f":"pokemon","name":"פוקימונים","n":40},{"f":"pokemon-100","name":"100 פוקימונים","n":100},{"f":"minecraft","name":"מיינקראפט","n":40},{"f":"brawl-stars","name":"בראול סטארס","n":40},{"f":"brawl-stars-100","name":"בראול סטארס - 100","n":100},{"f":"fortnite","name":"סקינים בפורטנייט","n":40},{"f":"cuphead","name":"קאפהד","n":40},{"f":"fnaf","name":"פייב נייטס אט פרדי\u0027ס","n":50},{"f":"game-bosses","name":"בוסים ומפלצות ממשחקים","n":40},{"f":"clash","name":"יקום קלאש","n":40},{"f":"super-mario","name":"סופר מריו","n":40},{"f":"video-games","name":"משחקי וידאו","n":40},{"f":"gta5","name":"דמויות מ-GTA V","n":40},{"f":"marvel","name":"מארוול","n":40},{"f":"dc","name":"גיבורים ונבלים של DC","n":40},{"f":"pixar","name":"דמויות פיקסאר","n":40},{"f":"disney-pixar","name":"סרטי דיסני ופיקסאר","n":40},{"f":"disney-pixar-100","name":"דיסני ופיקסאר - 100","n":100},{"f":"disney-princesses","name":"נסיכות ונבלים של דיסני","n":40},{"f":"dreamworks","name":"דמויות דרימוורקס","n":40},{"f":"toy-story","name":"צעצוע של סיפור","n":40},{"f":"cartoons","name":"דמויות מצוירות קלאסיות","n":40},{"f":"cartoons-100","name":"100 דמויות מצוירות","n":100},{"f":"cars","name":"מכוניות","n":40},{"f":"spongebob","name":"בובספוג","n":40},{"f":"nickelodeon","name":"ניקלודיאון","n":40},{"f":"ninjago","name":"נינג\u0027גו","n":40},{"f":"hunter-x-hunter","name":"האנטר אקס האנטר","n":40},{"f":"harry-potter","name":"הארי פוטר","n":40},{"f":"star-wars","name":"מלחמת הכוכבים","n":40},{"f":"anime","name":"דמויות אנימה","n":40},{"f":"israeli-celebs","name":"מפורסמים מהארץ","n":39},{"f":"israeli-celebs-100","name":"מפורסמים מישראל - 100","n":100},{"f":"world-celebs","name":"מפורסמים מחו״ל","n":40},{"f":"israeli-singers","name":"זמרים מישראל","n":40},{"f":"world-singers","name":"זמרים מחו״ל","n":40},{"f":"footballers","name":"שחקני כדורגל","n":40},{"f":"football-clubs","name":"קבוצות כדורגל","n":40},{"f":"animals","name":"בעלי חיים","n":40},{"f":"countries","name":"מדינות בעולם","n":40},{"f":"landmarks","name":"מקומות מפורסמים בעולם","n":40},{"f":"israeli-cities","name":"ערים בארץ","n":40},{"f":"brands","name":"חברות ומותגים","n":40},{"f":"apps","name":"אפליקציות ורשתות","n":40},{"f":"emojis","name":"אימוג׳ים","n":40},{"f":"objects","name":"חפצים וגאדג\u0027טים","n":40},{"f":"food","name":"מאכלים ומנות","n":40},{"f":"snacks","name":"חטיפים וממתקים","n":40}];
+const REC=[{"f":"pokemon","name":"פוקימונים","n":40},{"f":"pokemon-100","name":"100 פוקימונים","n":100},{"f":"minecraft","name":"מיינקראפט","n":40},{"f":"brawl-stars-100","name":"בראול סטארס - 100","n":100},{"f":"fortnite","name":"סקינים בפורטנייט","n":40},{"f":"cuphead","name":"קאפהד","n":40},{"f":"fnaf","name":"פייב נייטס אט פרדי\u0027ס","n":50},{"f":"game-bosses","name":"בוסים ומפלצות ממשחקים","n":40},{"f":"clash","name":"יקום קלאש","n":40},{"f":"super-mario","name":"סופר מריו","n":40},{"f":"video-games","name":"משחקי וידאו","n":40},{"f":"gta5","name":"דמויות מ-GTA V","n":40},{"f":"marvel","name":"מארוול","n":40},{"f":"dc","name":"גיבורים ונבלים של DC","n":40},{"f":"pixar","name":"דמויות פיקסאר","n":40},{"f":"disney-pixar","name":"סרטי דיסני ופיקסאר","n":40},{"f":"disney-pixar-100","name":"דיסני ופיקסאר - 100","n":100},{"f":"disney-princesses","name":"נסיכות ונבלים של דיסני","n":40},{"f":"dreamworks","name":"דמויות דרימוורקס","n":40},{"f":"toy-story","name":"צעצוע של סיפור","n":40},{"f":"cartoons","name":"דמויות מצוירות קלאסיות","n":40},{"f":"cartoons-100","name":"100 דמויות מצוירות","n":100},{"f":"cars","name":"מכוניות","n":40},{"f":"spongebob","name":"בובספוג","n":40},{"f":"nickelodeon","name":"ניקלודיאון","n":40},{"f":"ninjago-100","name":"נינג'גו - 100","n":100},{"f":"hunter-x-hunter","name":"האנטר אקס האנטר","n":40},{"f":"harry-potter","name":"הארי פוטר","n":40},{"f":"star-wars","name":"מלחמת הכוכבים","n":40},{"f":"anime","name":"דמויות אנימה","n":40},{"f":"israeli-celebs","name":"מפורסמים מהארץ","n":39},{"f":"israeli-celebs-100","name":"מפורסמים מישראל - 100","n":100},{"f":"world-celebs","name":"מפורסמים מחו״ל","n":40},{"f":"israeli-singers","name":"זמרים מישראל","n":40},{"f":"world-singers","name":"זמרים מחו״ל","n":40},{"f":"footballers","name":"שחקני כדורגל","n":40},{"f":"football-clubs","name":"קבוצות כדורגל","n":40},{"f":"animals","name":"בעלי חיים","n":40},{"f":"countries","name":"מדינות בעולם","n":40},{"f":"landmarks","name":"מקומות מפורסמים בעולם","n":40},{"f":"israeli-cities","name":"ערים בארץ","n":40},{"f":"brands","name":"חברות ומותגים","n":40},{"f":"apps","name":"אפליקציות ורשתות","n":40},{"f":"emojis","name":"אימוג׳ים","n":40},{"f":"objects","name":"חפצים וגאדג\u0027טים","n":40},{"f":"food","name":"מאכלים ומנות","n":40},{"f":"snacks","name":"חטיפים וממתקים","n":40}];
 function editView(){
   const b=board(S.open);if(!b)return '';if(b.cid)setTimeout(()=>colWatch(b));const n=b.cards.length;
   const grid=n?`<div class="bar"><span class="grow">${n} דמויות</span><button class="btn sm" data-act="camera">📸 צילום</button><button class="btn sm sun" data-act="pickfiles">העלאת תמונות</button></div>
@@ -1318,6 +1333,7 @@ function render(){
   else if(S.view==='tut')body=tutView();
   else if(S.view==='tv')body=tvView();
   else if(S.view==='game'&&G()&&G().kind==='head')body=headView();
+  else if(S.view==='game'&&G()?.kind==='pty')body=ptyView();
   else if(S.view==='game'&&G())body=(G().kind==='pass'?passView():G().kind==='grp'?grpView():G().kind==='ai'?aiView():netView())+grpInq()+grpResult()+aiInq()+aiResult()+(G().kind==='net'&&G().guess&&!G().result?(G().waitLast?lastWaitView():G().guess.id?(G().guess.dr!==G().guess.seq&&(G().guess.dr=G().guess.seq,sfx('drum')),dramaView()):''):resultView())+revealView()+inqView();
   app.innerHTML=body+dlgView()+coverView();
   pill();showTimer();padInit();rewardCheck();profNav();colGC();const cb=document.getElementById('chatbox');if(cb)cb.scrollTop=cb.scrollHeight;
@@ -1328,7 +1344,7 @@ function render(){
 function sync(){
   const P=cur();document.querySelectorAll('#grid .card').forEach(el=>{const d=P.down.includes(el.dataset.id);el.classList.toggle('down',d);el.setAttribute('aria-pressed',d)});
   const l=document.getElementById('left');if(l)l.textContent='נשארו '+(deck.length-P.down.length);
-  const u=document.getElementById('undo');if(u)u.disabled=!P.hist.length;if(G()?.kind==='grp'&&G().team)G().dnT=Date.now();saveState();pub();pubG();
+  const u=document.getElementById('undo');if(u)u.disabled=!P.hist.length;if(G()?.kind==='grp'&&G().team)teamMark(G());saveState();pub();pubG();
 }
 
 /* ---------- levels, XP, card album, looks, emoji reactions ---------- */
@@ -1355,7 +1371,7 @@ function addXp(n,ids){const L0=myLvl(),k=packKey();let nc=0,done=false;
   if(done)setTimeout(()=>toast(`📒 השלמת את האלבום של "${k}"!`),3000);
   if(L1>L0)setTimeout(()=>{const u=[];for(let L=L0+1;L<=L1;L++)u.push(...unlocksAt(L));sfx('win');toast(`🎉 עלית לרמה ${L1}!${u.length?' נפתח: '+u.join(', '):''}`)},done?5600:3000);achCheck()}
 /* hand out XP and album cards once per finished game */
-function rewardCheck(){const g=G();if(!g||S.view!=='game')return;let won=null,tie=false,got=[],extra=0;
+function rewardCheck(){const g=G();if(!g||S.view!=='game')return;if(g.kind==='pty'){ptyReward();return}let won=null,tie=false,got=[],extra=0;
   if((g.kind==='pass'||g.kind==='net')&&g.result&&g.result.dd&&!g.result.xp){const r=g.result;r.xp=1;
     if(g.kind==='pass'){tie=!!r.tie;won=!tie;if(r.ok&&r.g)got.push(r.g);if(r.tie&&r.l)got.push(r.l)}
     else{tie=!!r.tie;won=!tie&&!r.lastFail&&(r.byMe?r.ok:!r.ok);if(g.myOk)got.push(g.myOk)}}
@@ -1703,7 +1719,7 @@ const RCAT=[['all','הכל'],['games','🎮 משחקים'],['toons','🎬 סרט
 const RC={pokemon:'games','pokemon-100':'games',minecraft:'games','brawl-stars':'games','brawl-stars-100':'games',fortnite:'games',cuphead:'games',fnaf:'games','video-games':'games',gta5:'games',
   marvel:'toons',dc:'toons',pixar:'toons','disney-pixar':'toons','disney-pixar-100':'toons','disney-princesses':'toons',dreamworks:'toons','toy-story':'toons',cartoons:'toons','cartoons-100':'toons',cars:'toons',spongebob:'toons',ninjago:'toons','hunter-x-hunter':'toons','harry-potter':'toons','star-wars':'toons',anime:'toons',
   'israeli-celebs':'stars','israeli-celebs-100':'stars','world-celebs':'stars','israeli-singers':'stars','world-singers':'stars',
-  footballers:'sport','football-clubs':'sport','game-bosses':'games',clash:'games','super-mario':'games',nickelodeon:'toons'};
+  footballers:'sport','football-clubs':'sport','game-bosses':'games',clash:'games','super-mario':'games',nickelodeon:'toons','ninjago-100':'toons'};
 const rcat=f=>RC[f]||'world';
 let THUMBS=null,thP=null;
 function loadThumbs(){if(thP||THUMBS)return;thP=fetch('packs/thumbs.json?n='+REC.length).then(r=>r.ok?r.json():{}).catch(()=>({})).then(j=>{THUMBS=j&&typeof j==='object'?j:{};const rb=document.getElementById('recbody');if(rb)rb.innerHTML=recBody()})}
@@ -1726,6 +1742,8 @@ const PLAY=[
     ['host','📱','שני טלפונים','צרו חדר ושלחו לחבר את הקוד',1],
     ['grp','👨‍👩‍👧','3 או 4 שחקנים','חדר לחבורה, כל אחד מהטלפון שלו'],
     ['team','🔵','2 נגד 2','שתי קבוצות של שניים, עם צ׳אט'],
+    ['imp','🎭','המתחזה','כולם יודעים מי הדמות, חוץ משחקן אחד. 4 שחקנים ומעלה'],
+    ['bingo','🎱','בינגו דמויות','לכל אחד לוח אחר, והמסך הגדול מכריז'],
     ['party','📺','מסיבה במסך גדול','הלוח בטלוויזיה, וכל אחד משחק מהטלפון'],
     ['tour','🏆','טורניר בכיתה','עד 16 שחקנים בנוקאאוט']]},
   {g:'נגד המחשב',ai:1,items:[
@@ -1733,7 +1751,7 @@ const PLAY=[
     ['aki','🔮','המחשב מנחש','חושבים על דמות, והמחשב מגלה מי זו']]}];
 const ptile=(act,e,n,d,extra='')=>`<button class="pt" data-act="${act}" ${extra}><i>${e}</i><b>${n}</b><small>${d}</small></button>`;
 function playDlg(){const b=board(S.open);if(!b)return '';const p=dlg.p,m=MODES[S.mode]?S.mode:'reg';
-  const avail=x=>!(['grp','team','party','tour'].includes(x)&&NET!=='fb');
+  const avail=x=>!(['grp','team','party','tour','imp','bingo'].includes(x)&&NET!=='fb');
   if(!p)return `<h2 id="dt">🎮 בוחרים משחק</h2>${PLAY.filter(s=>!s.ai||FB_CONFIG).map(s=>`<h3>${s.g}</h3><div class="pgrid">${s.items.filter(i=>avail(i[0])).map(i=>ptile('playpick',i[1],i[2],i[3],`data-p="${i[0]}"`)).join('')}</div>`).join('')}<div class="row"><button class="btn" data-act="close">סגירה</button></div>`;
   const it=PLAY.flatMap(s=>s.items).find(i=>i[0]===p);if(!it)return '';
   const nameIn=`<label class="f2" for="myname">השם שלך</label><input class="txt" id="myname" data-me="1" value="${esc(S.me)}" maxlength="24">`;
@@ -1746,6 +1764,8 @@ function playDlg(){const b=board(S.open);if(!b)return '';const p=dlg.p,m=MODES[S
     host:'<p>צרו חדר ושלחו לחבר את הקוד. כל אחד משחק מהטלפון שלו.</p>'+nameIn+go('host','צור חדר לשניים'),
     grp:'<p>חדר ל-3 או 4 שחקנים. כל אחד מנחש את הדמות של הבא בתור.</p>'+nameIn+go('hostgrp','יצירת החדר'),
     team:'<p>ארבעה שחקנים בשתי קבוצות. כל קבוצה מנסה לגלות את הדמות של הקבוצה השנייה.</p>'+nameIn+go('hostteam','יצירת החדר'),
+    imp:ptyRules('imp')+'<p class="note">מתאים ל-4 עד 16 שחקנים.</p>'+nameIn+go('hostimp','יצירת החדר'),
+    bingo:ptyRules('bingo')+(b.cards.length<9?'<p class="warn">לבינגו צריך חבילה עם לפחות 9 דמויות.</p>':'<p class="note">מתאים ל-2 עד 16 שחקנים.</p>'+nameIn+go('hostbingo','יצירת החדר')),
     party:'<ol class="steps"><li>לחצו "יצירת חדר מסיבה" בטלפון הזה, והזמינו את החברים (2 עד 4 שחקנים).</li><li>בטלוויזיה או במחשב, פתחו את האתר, לחצו <b>📺 מסך גדול</b> והקלידו את קוד החדר.</li><li>על המסך הגדול רואים את הלוח, של מי התור, את השאלות והתשובות ואת הניקוד. כל שחקן משחק מהטלפון שלו.</li></ol>'+nameIn+go('hostgrp','יצירת חדר מסיבה'),
     tour:'<p>עד 16 שחקנים בטבלת נוקאאוט. כל זוג משחק בטלפונים שלו, והמנצח עולה לשלב הבא עד הגמר.</p>'+nameIn+go('tourhost','יצירת טורניר'),
     bot:'<p>שואלים את הבוט והוא שואל אתכם, בתורות.</p>'+go('aibot','🤖 התחלה'),
@@ -1758,6 +1778,8 @@ function setSummary(b){const n=b.cards.length,k=+S.cnt||0,m=MODES[S.mode]?S.mode
   return `<span>${c}</span><span>${MODES[m].e} ${MODES[m].n}</span>${m==='blitz'||m==='fast'?'':`<span>⏱️ ${tlName(myTl())}</span>`}`}
 function mixNote(){const s=Object.values(dlg?.sel||{}),n=s.reduce((a,x)=>a+x,0);return s.length?`נבחרו ${s.length} חבילות · ${n} קלפים${n>MAXC?` · המחשב יגריל ${MAXC} מתוכם`:''}`:'בחרו לפחות שתי חבילות'}
 const DLGX={
+  ptyre:()=>'<h2 id="dt">להתחיל סיבוב חדש?</h2><p>הסיבוב הנוכחי יסתיים בלי ניקוד.</p><div class="row"><button class="btn pri" data-act="ptystart">כן, סיבוב חדש</button><button class="btn" data-act="close">ביטול</button></div>',
+  ptylg:()=>{const c=card(dlg.id);return c?`<h2 id="dt">זו הדמות הסודית?</h2><div class="duo">${mini(c)}</div><div class="row" style="justify-content:center"><button class="btn pri" data-act="ptylgok">כן, זה הניחוש שלי</button><button class="btn" data-act="close">ביטול</button></div>`:''},
   play:playDlg,
   set:()=>{const b=board(S.open);if(!b)return '';return `<h2 id="dt">⚙️ הגדרות המשחק</h2>${cntPicker(b)||'<p class="note">בחבילה הזו משחקים עם כל הקלפים.</p>'}<div style="height:12px"></div>${modePicker()}<div style="height:12px"></div>${tlPicker()}<div class="row"><button class="btn pri" data-act="close">סיום</button></div>`},
   share:()=>{const b=board(S.open);if(!b)return '';return `<h2 id="dt">📤 שמירה ושיתוף</h2><p class="note">"קוד העברה" שולח את החבילה לטלפון אחר: מקלידים שם את הקוד${NET==='p2p'?' בזמן שהמסך כאן פתוח':''}. אפשר גם לשמור אותה כקובץ ולשלוח בוואטסאפ או במייל.</p><div class="row"><button class="btn blue" data-act="xfer">🔑 קוד העברה</button><button class="btn" data-act="tofile">💾 שמירה לקובץ</button>${CAN_SHARE?'<button class="btn" data-act="sendpack">📨 שליחה…</button>':''}${ONC?`<button class="btn" data-act="push">${CL.list.some(m=>m.pid===b.id)?'עדכון בחשבון':'שמירה בחשבון'}</button>`:''}</div>${pubRow(b)}<div class="row"><button class="btn" data-act="close">סגירה</button></div>`},
@@ -1767,7 +1789,7 @@ const DLGX={
     return `<h2 id="dt">🔀 שילוב חבילות</h2><p>בחרו כמה חבילות, והן יתחברו לחבילה אחת חדשה. החבילות המקוריות לא משתנות.</p><label class="f2" for="mixname">שם החבילה החדשה</label><input class="txt" id="mixname" maxlength="60" value="${esc(dlg.name||'')}" placeholder="למשל: הכי אהובים">
     ${mine.length?`<h3>החבילות שלי</h3><div class="mixl">${mine.map(b=>row('b:'+b.id,b.name||'חבילה ללא שם',b.cards.length)).join('')}</div>`:''}${recs.length?`<h3>משחקים מומלצים</h3><div class="mixl">${recs.map(r=>row('r:'+r.f,r.name,r.n)).join('')}</div>`:''}
     <p class="note" id="mixn" role="status" style="margin-top:10px">${mixNote()}</p><div class="row"><button class="btn pri" data-act="domix">🔀 יצירת החבילה</button><button class="btn" data-act="close">ביטול</button></div>`},
-  tv:()=>`<h2 id="dt">📺 מסך גדול</h2><p>מציגים משחק של 2–4 שחקנים על טלוויזיה או מחשב. השחקנים משחקים מהטלפונים שלהם.</p><ol class="steps"><li>בטלפון: פותחים חבילה ← "בחירת משחק" ← "מסיבה במסך גדול".</li><li>כאן: מקלידים את קוד החדר שמופיע בטלפון.</li></ol><label class="f2" for="tvcode">קוד חדר</label><input class="code" id="tvcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><p class="warn" id="tvmsg" hidden></p><div class="row"><button class="btn pri" data-act="dotv">הצגה על המסך</button><button class="btn" data-act="close">ביטול</button></div>`};
+  tv:()=>`<h2 id="dt">📺 מסך גדול</h2><p>מציגים את המשחק על טלוויזיה או מחשב. השחקנים משחקים מהטלפונים שלהם.</p><ol class="steps"><li>בטלפון: פותחים חבילה ← "בחירת משחק" ← "מסיבה במסך גדול", "בינגו דמויות" או "המתחזה".</li><li>כאן: מקלידים את קוד החדר שמופיע בטלפון.</li></ol><label class="f2" for="tvcode">קוד חדר</label><input class="code" id="tvcode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"><p class="warn" id="tvmsg" hidden></p><div class="row"><button class="btn pri" data-act="dotv">הצגה על המסך</button><button class="btn" data-act="close">ביטול</button></div>`};
 const PLAY_ACTS={
   playdlg(){dlg={k:'play',pg:1,wide:1,p:''};render()},
   playpick(el){if(!dlg||dlg.k!=='play')return;dlg.p=el.dataset.p||'';render();document.querySelector('.dlg')?.scrollTo(0,0)},
@@ -1839,10 +1861,14 @@ function tvStop(){if(!TV)return;try{TV.unsub?.()}catch(e){}TV=null;deck=[]}
 async function tvStart(code){tvStop();const T=TV={code,ps:{},name:'',log:[],keys:new Set(),round:-1,em:{},err:'',st:'conn',wsfx:-1};S.view='tv';dlg=null;deck=[];render();
   try{if(NET!=='fb'||!await loadFirebase())throw new Error('net');
     if(!await tvDeck(T))return;
+    if(T.pty){T.pp={};const er=()=>{if(TV===T){T.err='net';render()}},up=()=>{T.st='ok';ptyTvUpd(T);const k=JSON.stringify([T.pst,Object.entries(T.pp).map(([i,p])=>[i,p.name])]);if(k!==T.rk){T.rk=k;render()}};
+      const read=()=>{const now=Date.now(),pp={};T.docs.forEach(x=>{const v=ptyPlayer(x.data());if(!v)return;const s=T.seen[x.id];if(!s||s.ts!==v.ts)T.seen[x.id]={ts:v.ts,at:now};if(now-T.seen[x.id].at<75000)pp[x.id]=v});T.pp=pp;up()};T.seen={};T.docs=[];
+      const a=fs.collection(`rooms/${code}/pp`).onSnapshot(q=>{if(TV!==T)return;T.docs=q.docs;read()},er),b=fs.doc(`rooms/${code}/ps/s`).onSnapshot(s=>{if(TV!==T)return;const st=s.exists?ptyRead(s.data()):null;if(st){T.pst=st;up()}},er),iv=setInterval(read,10000);
+      T.unsub=()=>{a();b();clearInterval(iv)};return}
     T.unsub=fs.collection(`rooms/${code}/p`).onSnapshot(q=>{if(TV!==T)return;const now=Date.now(),ps={};q.docs.forEach(x=>{const v=grpRead(x.data());if(v&&now-(v.ts||0)<180000)ps[x.id]=v});T.ps=ps;T.st='ok';tvUpd();render()},()=>{if(TV===T){T.err='net';render()}});
   }catch(e){if(TV===T){T.err='net';render()}}}
 async function tvDeck(T){const s=await DB.doc('rooms/'+T.code).get(),d=s.exists?s.data():null;if(TV!==T)return false;
-  if(!d||d.ready!==true){T.err='nf';render();return false}if(!d.grp){T.err='two';render();return false}
+  if(!d||d.ready!==true){T.err='nf';render();return false}T.pty=PTY[d.pty]?d.pty:'';if(!d.grp&&!T.pty){T.err='two';render();return false}
   try{const list=await readCards('rooms/'+T.code,Number.isInteger(d.n)?d.n:0);if(TV!==T)return false;deck=list;T.name=String(d.name||'').slice(0,60);T.nonce=d.nonce;return true}catch(e){T.err='nf';render();return false}}
 function tvUpd(){const T=TV,H=T.ps.h;if(!H)return;if(H.deck&&T.nonce&&H.deck!==T.nonce&&!T.reload){T.reload=1;tvDeck(T).then(()=>{T.reload=0;render()})}
   if(H.round!==T.round){T.round=H.round;T.log=[];T.keys=new Set()}
@@ -1850,9 +1876,10 @@ function tvUpd(){const T=TV,H=T.ps.h;if(!H)return;if(H.deck&&T.nonce&&H.deck!==T
     if(Q&&Q.ans&&Q.ans.seq===P.ask.seq){const k=s+P.ask.seq;if(!T.keys.has(k)){T.keys.add(k);T.log.push({from:s,to,t:P.ask.t,img:P.ask.img,yes:Q.ans.yes});if(T.log.length>40)T.log.shift();sfx('ding')}}});
   for(const [s,p] of Object.entries(T.ps)){if(!(s in T.em)){T.em[s]=p.em?.seq||0;continue}if(p.em&&p.em.seq!==T.em[s]){T.em[s]=p.em.seq;floatEmo(p.em.e,p.name)}}
   if(H.win&&H.round===T.round&&T.wsfx!==H.round){T.wsfx=H.round;sfx('win')}}
-function tvView(){const T=TV;if(!T)return '';const H=T.ps.h,nm=s=>T.ps[s]?.name||H?.names?.[s]||'שחקן',code=T.code.toUpperCase();
+function tvView(){const T=TV;if(!T)return '';const H=T.ps?.h,nm=s=>T.ps[s]?.name||H?.names?.[s]||'שחקן',code=T.code.toUpperCase();
   if(T.err)return `<div class="pan" style="max-width:620px;margin:20px auto"><h2>${T.err==='two'?'החדר הזה הוא לשני טלפונים':T.err==='nf'?'החדר לא נמצא':'אין חיבור'}</h2><p>${T.err==='two'?'מסך גדול עובד עם חדר מסיבה או חדר ל-3–4 שחקנים. בטלפון: "בחירת משחק" ← "מסיבה במסך גדול".':T.err==='nf'?'בדקו את הקוד, ושהמארח עדיין בחדר.':'בדקו שיש אינטרנט ונסו שוב.'}</p><div class="row"><button class="btn pri" data-act="tvdlg">קוד אחר</button><button class="btn" data-act="tvquit">חזרה לבית</button></div></div>`;
   if(T.st!=='ok'||!deck.length)return `<div class="pan" style="max-width:620px;margin:20px auto"><h2>מתחבר לחדר <span dir="ltr">${code}</span>…</h2><p>מוריד את הלוח…</p><button class="btn" data-act="tvquit">ביטול</button></div>`;
+  if(T.pty)return ptyTv(T);
   const o=H?.order||[],play=!!(H&&H.round>0&&o.length),seats=play?o:GSLOTS.filter(s=>T.ps[s]);
   const pl=seats.map(s=>{const p=T.ps[s],out=p&&play&&p.round===H.round&&p.out,now=play&&H.turn===s&&!H.win;
     return `<div class="tvp${now?' now':''}${out?' out':''}"><b>${now?'▶ ':''}${H?.team?(teamOf(s)?'🔴 ':'🔵 '):''}${s==='h'?'👑 ':''}${esc(nm(s))}${out?' ❌':''}</b><span>${!p?'מנותק/ת':play&&p.round===H.round?`${p.left} קלפים · ${p.q} שאלות`:'בחדר ✓'}</span><em>${H?.wins?.[s]||0} 🏆</em></div>`}).join('');
@@ -1874,6 +1901,183 @@ function duoGuess(id){const g=G(),by=g.turn,P=cur(),O=g.players[1-by],ss=[O.secr
     if(P.found.length<2){sfx('ding');toast(`🎯 נכון! ${cname(card(id))} היא אחת הדמויות. נשארה עוד אחת`);saveState();render();return true}
     P.wins++;g.result={g:id,s:ss.find(x=>x!==id),ok:true,w:by,by,pts:1};saveState();render();return true}
   const w=1-by;g.players[w].wins++;g.result={g:id,s:ss.find(x=>!P.found.includes(x))||O.secret,ok:false,w,by,pts:1};saveState();render();return true}
+
+/* ---------- party rooms (Firebase): the impostor, and character bingo. Up to 16 phones ----------
+   rooms/<code>            the pack (meta + cards), with pty:'imp' or 'bingo'
+   rooms/<code>/pp/<pid>   one doc per player: name and what they did (clue, vote, guess, bingo). The host is "h"
+   rooms/<code>/ps/s       the game itself, written only by the host. The big screen reads the same docs */
+const PMAX=16,PTY={imp:{e:'🎭',n:'המתחזה',min:4},bingo:{e:'🎱',n:'בינגו דמויות',min:2}};
+let PR=null,ptyKey='',ptyLd=false;
+const ptySt=()=>({phase:'lobby',round:0,order:[],names:{},w:{},sec:-1,imp:'',ci:0,cl:[],vo:{},win:'',how:'',out:'',lg:-1,size:0,auto:0,seed:'',calls:[],bw:[]});
+function ptyNew(role,code,pt){return {kind:'pty',pt,role,code,pid:role==='h'?'h':ptyPid(code),boardId:null,deckName:'',phase:'conn',err:'',prog:0,st:role==='h'?ptySt():null,mine:{},mk:[],rv:0,lr:0,draft:'',hist:[],down:[]}}
+/* the same phone keeps its seat (and score) when it joins the same room again */
+function ptyPid(code){try{const o=JSON.parse(ls.get('gw-pty')||'null');if(o&&o.code===code&&/^[a-z0-9]{2,12}$/.test(o.pid))return o.pid}catch(e){}const pid=uid();ls.set('gw-pty',JSON.stringify({code,pid}));return pid}
+const pId=v=>typeof v==='string'&&/^[a-z0-9]{1,12}$/.test(v)?v:'',pInt=(v,d=-1)=>Number.isInteger(v)?v:d;
+function ptyPlayer(x){if(!x||x.gw!==3)return null;return {name:(typeof x.name==='string'?x.name.slice(0,24).trim():'')||'שחקן',ts:x.ts,r:pInt(x.r,0),ci:pInt(x.ci),ct:typeof x.ct==='string'?x.ct.slice(0,60):'',vo:pId(x.vo),lg:pInt(x.lg),bg:x.bg===true}}
+function ptyRead(d){let x;try{x=JSON.parse(d.j)}catch(e){return null}if(!x||typeof x!=='object')return null;
+  const A=v=>Array.isArray(v)?v:[],O=(v,f)=>Object.fromEntries(Object.entries(v&&typeof v==='object'?v:{}).filter(e=>pId(e[0])).slice(0,64).map(([k,y])=>[k,f(y)])),s=(v,n)=>typeof v==='string'?v.slice(0,n):'';
+  return {phase:s(x.phase,8),round:pInt(x.round,0),order:A(x.order).map(pId).filter(Boolean).slice(0,PMAX),names:O(x.names,v=>s(v,24)),w:O(x.w,v=>pInt(v,0)),sec:pInt(x.sec),imp:pId(x.imp),ci:pInt(x.ci,0),cl:A(x.cl).filter(c=>c&&pId(c.p)).slice(-80).map(c=>({p:c.p,t:s(c.t,60),sk:c.sk===1})),vo:O(x.vo,pId),win:s(x.win,5),how:s(x.how,6),out:pId(x.out),lg:pInt(x.lg),
+    size:[3,4,5].includes(x.size)?x.size:3,auto:pInt(x.auto,0),seed:s(x.seed,24),calls:A(x.calls).filter(Number.isInteger).slice(0,MAXC),bw:A(x.bw).map(pId).filter(Boolean).slice(0,PMAX)}}
+const ptyMe=()=>{const g=G();return {...ptyPlayer({gw:3,...g.mine}),name:(S.me||'').trim().slice(0,24)||(g.role==='h'?'המארח':'שחקן')}};
+const ptyD=id=>id===G().pid?ptyMe():PR?.ps?.[id]||null;
+const ptyOn=()=>{const g=G();return [g.pid,...Object.keys(PR?.ps||{}).filter(k=>k!==g.pid)].sort((a,b)=>a==='h'?-1:b==='h'?1:a<b?-1:1)};
+const ptyName=id=>ptyD(id)?.name||G().st?.names?.[id]||'שחקן';
+const shuf=(a,r=Math.random)=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+/* bingo boards come from the round's seed and the player's id, so the host can check every "bingo!" by itself */
+function bgBoard(st,pid){let h=hashStr(st.seed+'/'+pid);const r=()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};return shuf(deck.map((c,i)=>i),r).slice(0,st.size*st.size)}
+function bgLine(n,has){const R=[...Array(n).keys()],L=[...R.map(r=>R.map(c=>r*n+c)),...R.map(c=>R.map(r=>r*n+c)),R.map(i=>i*n+i),R.map(i=>i*n+n-1-i)];return L.find(l=>l.every(has))||null}
+const bgOk=(st,pid)=>{const b=bgBoard(st,pid),s=new Set(st.calls);return !!bgLine(st.size,i=>s.has(b[i]))};
+
+async function ptyConnect(){const g=G(),col=fs.collection(`rooms/${g.code}/pp`);
+  if(g.role!=='h'){const q=await fbWait(col.get()),now=Date.now();
+    if(!q.docs.some(d=>d.id==='h')){const e=new Error('nohost');e.nohost=true;throw e}
+    if(q.docs.filter(d=>d.id!==g.pid&&Math.abs(now-(d.data()?.ts||0))<90000).length>=PMAX){const e=new Error('full');e.full=true;throw e}}
+  if(G()!==g)return;
+  const me=fs.doc(`rooms/${g.code}/pp/${g.pid}`),P=PR={ps:{},seen:{},docs:null,wT:0,online:true,off:[],called:Date.now()};ptyKey='';
+  const net=ok=>{if(PR===P&&P.online!==ok){P.online=ok;pill()}};
+  P.write=()=>{clearTimeout(P.wT);P.wT=setTimeout(()=>{if(PR!==P)return;me.set({...g.mine,name:ptyMe().name,gw:3,ts:Date.now()}).then(()=>net(true)).catch(()=>net(false))},120)};
+  const read=()=>{const now=Date.now(),ps={};P.docs.forEach(d=>{const x=ptyPlayer(d.data());if(!x)return;const s=P.seen[d.id];if(!s||s.ts!==x.ts)P.seen[d.id]={ts:x.ts,at:now};if(now-P.seen[d.id].at<75000)ps[d.id]=x});P.ps=ps;onPty()};
+  P.off.push(col.onSnapshot(q=>{if(PR!==P)return;P.docs=q.docs;net(true);read()},()=>net(false)));
+  if(g.role!=='h')P.off.push(fs.doc(`rooms/${g.code}/ps/s`).onSnapshot(s=>{if(PR!==P)return;const st=s.exists?ptyRead(s.data()):null;if(st){g.st=st;onPty()}},()=>net(false)));
+  const iv=[setInterval(()=>P.write(),15000),setInterval(()=>{if(P.docs)read()},10000),setInterval(()=>{const st=g.st;if(g.role==='h'&&g.pt==='bingo'&&st.phase==='play'&&st.auto&&Date.now()-P.called>=st.auto*1000)ptyCall()},500)];
+  P.off.push(()=>iv.forEach(clearInterval));
+  const bye=()=>{try{me.delete()}catch(e){}};addEventListener('pagehide',bye);P.off.push(()=>{removeEventListener('pagehide',bye);bye()});
+  P.write();if(g.role==='h')ptyPut()}
+function ptyLeave(){if(!PR)return;const P=PR;PR=null;clearTimeout(P.wT);P.off.forEach(f=>{try{f()}catch(e){}});ptyKey=''}
+function ptyPut(){const g=G();fs.doc(`rooms/${g.code}/ps/s`).set({j:JSON.stringify(g.st),ts:Date.now()}).catch(()=>{if(PR){PR.online=false;pill()}})}
+async function ptyDeck(){const g=G();if(ptyLd||deck.length)return;ptyLd=true;
+  try{const p=await downloadPack('rooms/'+g.code);if(G()===g&&p.cards.length>=4){deck=p.cards;g.deckName=p.name}}catch(e){}
+  ptyLd=false;if(G()===g){onPty();render()}}
+async function ptyHostRoom(b,pt){leaveRoom();const g=ptyNew('h',newCode(),pt);g.boardId=b.id;g.deckName=b.name;S.g=g;g.sub=useDeck(b);if(pt==='bingo'&&deck.length<9)g.sub=useDeck(b,true);
+  g.st.size=deck.length>=16?4:3;S.view='game';saveState();render();scrollTo(0,0);
+  if(!await caps()){g.err='unavail';render();return}
+  try{await uploadPack('rooms/'+g.code,{...b,cards:deck},{pty:pt},i=>{g.prog=i;const p=document.getElementById('prog');if(p)p.style.width=(100*i/deck.length)+'%'})}catch(e){if(G()===g){g.err='upload';render()}return}
+  if(G()!==g)return;await ptyResume();if(G()===g&&!g.err)qinvSend(g)}
+async function ptyJoin(code,pt){leaveRoom();S.g=ptyNew('g',code,pt);deck=[];S.view='game';saveState();render();await ptyResume()}
+async function ptyResume(){const g=G();g.err='';if(!await caps()){g.err='unavail';render();return}
+  try{g.phase='room';await ptyConnect();if(G()!==g)return;saveState();onPty();render()}catch(e){if(G()===g){g.err=e.full?'full':e.nohost?'nohost':'unavail';render()}}}
+/* something changed: the host moves the game on, everyone redraws only when there is something new to show */
+function onPty(){const g=G();if(!g||g.kind!=='pty'||!PR)return;
+  if(g.role!=='h'&&!deck.length)ptyDeck();
+  if(g.role==='h')ptyHost();const st=g.st;if(!st)return;
+  if(st.round!==g.lr){g.lr=st.round;g.mk=[];g.rv=0;g.draft='';g.sd='';if(g.mine.r!==st.round)g.mine={r:st.round};PR.write()}
+  const sd=st.round+st.phase+(st.phase==='clue'?st.order[st.ci%st.order.length]===g.pid:'')+st.calls.length;
+  if(sd!==g.sd){const was=g.sd;g.sd=sd;if(was!=null&&st.round)sfx(st.phase==='end'?(ptyWon(g)?'win':'lose'):'ding')}
+  const key=JSON.stringify([ptyOn().map(k=>[k,ptyName(k)]),st,deck.length,g.mine]);if(key!==ptyKey){ptyKey=key;saveState();render()}else pill()}
+const ptyWon=g=>g.pt==='bingo'?g.st.bw.includes(g.pid):(g.st.win==='imp')===(g.st.imp===g.pid);
+const ptyIn=g=>g.pt==='bingo'||g.st.order.includes(g.pid);
+function ptyHost(){const g=G(),st=g.st,was=JSON.stringify(st),n=st.order.length,did=p=>{const d=ptyD(p);return d&&d.r===st.round?d:null};
+  if(g.pt==='imp'){
+    while(st.phase==='clue'){const p=st.order[st.ci%n],d=did(p);if(!d||d.ci!==st.ci)break;ptyClue(st,p,d.ct)}
+    if(st.phase==='vote'){for(const p of st.order){const v=did(p)?.vo;if(v&&v!==p&&st.order.includes(v))st.vo[p]=v}if(Object.keys(st.vo).length>=n)ptyTally(st)}
+    if(st.phase==='last'){const k=did(st.imp)?.lg??-1;if(k>=0&&deck[k]){st.lg=k;ptyEnd(st,k===st.sec?'imp':'crew',k===st.sec?'guess':'caught')}}
+  }else if(st.phase==='play'){const bw=ptyOn().filter(p=>did(p)?.bg&&bgOk(st,p));
+    if(bw.length){st.bw=bw;st.phase='end';bw.forEach(p=>{st.w[p]=(st.w[p]||0)+1;st.names[p]=ptyName(p)})}}
+  if(JSON.stringify(st)!==was)ptyPut()}
+function ptyClue(st,p,t,sk){st.cl.push({p,t:t||'',...(sk?{sk:1}:{})});st.ci++;if(st.ci%st.order.length===0)st.phase='pick'}
+function ptyTally(st){const c={};Object.values(st.vo).forEach(v=>c[v]=(c[v]||0)+1);const mx=Math.max(0,...Object.values(c)),top=Object.keys(c).filter(k=>c[k]===mx);
+  if(top.length!==1){ptyEnd(st,'imp','tie');return}st.out=top[0];if(st.out===st.imp)st.phase='last';else ptyEnd(st,'imp','wrong')}
+function ptyEnd(st,win,how){st.phase='end';st.win=win;st.how=how;if(win==='imp')st.w[st.imp]=(st.w[st.imp]||0)+2;else st.order.forEach(p=>{if(p!==st.imp)st.w[p]=(st.w[p]||0)+1})}
+function ptyStart(){const g=G();if(g?.kind!=='pty'||g.role!=='h'||!PR||!deck.length)return;const on=ptyOn().slice(0,PMAX),st=g.st;
+  if(on.length<PTY[g.pt].min){toast(g.pt==='imp'?'במתחזה צריך לפחות 4 שחקנים':'צריך לפחות 2 שחקנים');return}
+  const last=st.sec;Object.assign(st,{round:st.round+1,names:Object.fromEntries(on.map(p=>[p,ptyName(p)])),win:'',how:'',out:'',lg:-1,cl:[],ci:0,vo:{},calls:[],bw:[]});
+  if(g.pt==='imp'){st.order=shuf(on);st.imp=rnd(on);do{st.sec=Math.floor(Math.random()*deck.length)}while(st.sec===last);st.phase='clue'}
+  else{st.order=[];st.seed=uid();if(st.size*st.size>deck.length)st.size=3;st.phase='play';PR.called=Date.now()}
+  dlg=null;ptyPut();onPty();scrollTo(0,0)}
+function ptyCall(){const g=G(),st=g?.st;if(g?.kind!=='pty'||g.role!=='h'||!PR||st.phase!=='play')return;const s=new Set(st.calls),left=deck.map((c,i)=>i).filter(i=>!s.has(i));if(!left.length)return;
+  st.calls.push(rnd(left));PR.called=Date.now();ptyPut();onPty()}
+/* my own move: send it, and let the host's phone handle its own moves right away */
+function ptyDo(o){const g=G();if(!PR)return;Object.assign(g.mine,{r:g.st.round},o);PR.write();saveState();onPty()}
+function ptyReward(){const g=G(),st=g.st;if(!st||st.phase!=='end'||g.xpR===st.round||!deck.length||!ptyIn(g)||(g.pt==='bingo'&&!g.mk.length))return;g.xpR=st.round;const won=ptyWon(g),c=g.pt==='imp'&&won?deck[st.sec]:null;saveState();addXp(10+(won?20:0),c?[c.id]:[])}
+/* views */
+function ptyPill(){const g=G(),n=PR?ptyOn().length:0;let c='#f2a900',t='מתחבר…';
+  if(g.err){c='#ff5a4e';t='אין חיבור'}else if(PR&&!PR.online)t='מתחבר מחדש…';else if(PR){c=n>1?'#1f9d55':'#2347d1';t=n>1?`${n} שחקנים בחדר`:'ממתין לשחקנים'}
+  pillEl.innerHTML=`<span class="pill" style="--c:${c}" role="status">${t} · <span dir="ltr">${g.code.toUpperCase()}</span></span>`}
+const pN=id=>`<b class="notr">${esc(ptyName(id))}</b>`;
+function ptyRules(pt){return pt==='imp'?`<ol class="steps"><li>כולם מקבלים את אותה דמות סודית, חוץ משחקן אחד: המתחזה.</li><li>כל אחד בתורו אומר רמז קצר על הדמות. לא לגלות יותר מדי!</li><li>מצביעים מי המתחזה. אם תפסתם אותו, יש לו עוד ניחוש אחד: מי הדמות?</li></ol>`
+  :`<ol class="steps"><li>כל שחקן מקבל בטלפון לוח אחר של דמויות.</li><li>המארח מכריז דמות אחרי דמות. אפשר להציג אותן על מסך גדול.</li><li>הדמות אצלכם בלוח? לחצו עליה. שורה, טור או אלכסון מלא = בינגו!</li></ol>`}
+function ptyPlayers(){const g=G(),st=g.st,on=new Set(ptyOn()),ids=[...new Set([...(st?.phase!=='lobby'?st?.order||[]:[]),...on])],t=st?.phase==='clue'?st.order[st.ci%st.order.length]:'';
+  return `<div class="pan"><h2>שחקנים</h2>${ids.map(p=>`<div class="kv${p===t?' now':''}"><span>${p===t?'▶ ':''}${p==='h'?'👑 ':'🙂 '}<span class="notr">${esc(ptyName(p))}</span>${p===g.pid?' <span>(אני)</span>':''}${on.has(p)?'':' <span class="note">(מנותק/ת)</span>'}${st?.phase==='vote'&&st.vo[p]?' 🗳️':''}</span><b>${st?.w?.[p]||0} 🏆</b></div>`).join('')}</div>`}
+function ptyRoom(){const g=G();return `<div class="pan"><h2>קוד החדר</h2><div class="code" aria-label="קוד החדר">${g.code.toUpperCase()}</div>${g.role==='h'?`<div class="row"><a class="btn sm wa" data-act="invite" target="_blank" rel="noopener" href="${esc(waLink())}">הזמנה בוואטסאפ</a><button class="btn sm blue" data-act="copylink">העתקת קישור</button><button class="btn sm pri" data-act="copycode">העתקת הקוד</button><span class="note" id="cmsg" aria-live="polite"></span></div>`:'<p class="note">מחוברים לחדר של המארח.</p>'}<p class="note">📺 למסך גדול: פותחים את האתר בטלוויזיה או במחשב, לוחצים "מסך גדול" ומקלידים את הקוד.</p></div>`}
+function ptyView(){const g=G(),st=g.st,code=`<span dir="ltr">${g.code.toUpperCase()}</span>`,back='<button class="btn" data-act="quit">חזרה לבית</button>',again='<button class="btn pri" data-act="retry">ניסיון חוזר</button>',box=b=>`<div class="pan" style="max-width:620px;margin:20px auto">${b}</div>`;
+  if(g.err==='full')return box(`<h2>החדר מלא</h2><p>בחדר הזה כבר יש 16 שחקנים.</p><div class="row">${back}</div>`);
+  if(g.err==='nohost')return box(`<h2>המארח לא נמצא</h2><p>המארח לא מחובר כרגע. בקשו ממנו לפתוח את המשחק ונסו שוב.</p><div class="row">${again}${back}</div>`);
+  if(g.err)return box(`<h2>${g.err==='upload'?'העלאת הלוח נכשלה':'לא הצלחנו להתחבר'}</h2><p>בדקו שיש אינטרנט ונסו שוב.</p><div class="row"><button class="btn" data-act="diag">בדיקת חיבור</button>${g.err==='upload'?'':again}${back}</div>`);
+  if(g.phase!=='room'||!PR)return box(g.role==='h'?`<h2>מכין את החדר…</h2><div class="prog"><i id="prog" style="width:${deck.length?100*g.prog/deck.length:0}%"></i></div><button class="btn" data-act="quit">ביטול</button>`:`<h2>מצטרף לחדר ${code}…</h2><button class="btn" data-act="quit">ביטול</button>`);
+  if(!st||!deck.length)return box(`<h2>${PTY[g.pt].e} ${PTY[g.pt].n}</h2><p>מוריד את הלוח מהמארח…</p><button class="btn" data-act="quit">ביטול</button>`);
+  const H=g.role==='h',lob=st.phase==='lobby',noHost=!H&&!PR.ps.h?'<div class="banner">המארח מנותק כרגע. ממתינים שיחזור…</div>':'';
+  const side=(x='')=>`<aside class="side">${x}${ptyPlayers()}${lob?'':ptyRoom()}${H&&!lob&&st.phase!=='end'?'<button class="btn" data-act="ptyredlg">🔁 סיבוב חדש</button>':''}${keepPanel()}<button class="btn" data-act="quitdlg">יציאה מהחדר</button></aside>`;
+  const grid=(act)=>`<div class="grid">${deck.map(c=>cardBtn(c,false,act||'',!act)).join('')}</div>`;
+  if(lob){const k=ptyOn().length,mn=PTY[g.pt].min;
+    return `<div class="cols"><section class="board"><div class="bar"><span class="grow" style="font-size:22px">${PTY[g.pt].e} ${PTY[g.pt].n}</span><span>${deck.length} דמויות</span></div>${noHost}<div class="banner">${H?(k<mn?(g.pt==='imp'?'ממתינים לשחקנים. צריך לפחות 4.':'ממתינים לשחקנים. צריך לפחות 2.'):'מוכנים! אפשר להתחיל, או לחכות לעוד שחקנים.'):'אתם בפנים! ממתין שהמארח יתחיל את המשחק…'}</div>
+      <div class="pan">${ptyRules(g.pt)}${H&&g.pt==='bingo'?ptySizes(st):''}${H?`<div class="row"><button class="btn pri big" data-act="ptystart" ${k<mn?'disabled':''}>▶ התחלת משחק</button></div>`:''}</div>${grid()}</section>${side(ptyRoom()+(H?friendInv():''))}</div>`}
+  if(g.pt==='bingo')return bgView(g,st,side,noHost);
+  if(!ptyIn(g))return `<div class="cols"><section class="board"><div class="banner">המשחק כבר התחיל — תצטרפו בסיבוב הבא</div>${grid()}</section>${side()}</div>`;
+  const im=st.imp===g.pid,t=st.order[st.ci%st.order.length];let b='';
+  if(st.phase==='clue')b=t===g.pid?`<div class="ask"><label class="f2" for="pclue" style="margin-top:0;color:#fff">התור שלך! תנו רמז קצר</label><div class="row" style="flex-wrap:nowrap"><input class="txt" id="pclue" maxlength="60" value="${esc(g.draft||'')}" placeholder="${im?'המציאו משהו שנשמע אמין…':'מילה או שתיים על הדמות'}" enterkeyhint="send" autocomplete="off"><button class="btn sun" data-act="ptyclue">שליחה</button></div><div class="row"><button class="btn sm" data-act="ptysaid">🗣️ אמרתי בקול</button></div></div>`
+      :`<div class="ask"><p class="aq"><span>התור לתת רמז:</span> ${pN(t)}</p>${H?`<div class="row"><button class="btn sm" data-act="ptyskip">דילוג על השחקן הזה</button></div>`:''}</div>`;
+  else if(st.phase==='pick')b=`<div class="ask"><p class="aq">כולם נתנו רמז! דברו ביניכם: מי נשמע חשוד?</p>${H?'<div class="row"><button class="btn sun" data-act="ptyvote">🗳️ מצביעים!</button><button class="btn sm" data-act="ptymore">עוד סבב רמזים</button></div>':'<p class="note" style="margin:0;color:#fff">המארח בוחר: עוד סבב רמזים או הצבעה.</p>'}</div>`;
+  else if(st.phase==='vote'){const mv=st.vo[g.pid]||(g.mine.r===st.round&&g.mine.vo),k=Object.keys(st.vo).length;
+    b=`<div class="ask"><p class="aq">${mv?`<span>הצבעת:</span> ${pN(mv)}`:'מי המתחזה? לחצו על שם'}</p>${mv?'':`<div class="votes">${st.order.filter(p=>p!==g.pid).map(p=>`<button class="btn sun notr" data-act="ptyv" data-id="${p}">${esc(ptyName(p))}</button>`).join('')}</div>`}<p class="note" style="margin:8px 0 0;color:#fff">הצביעו ${k} מתוך ${st.order.length}</p>${H&&k?'<div class="row"><button class="btn sm" data-act="ptytally">סיום ההצבעה עכשיו</button></div>':''}</div>`}
+  else if(st.phase==='last')b=im?'<div class="ask"><p class="aq">תפסו אותך! 😱 ניחוש אחרון: לחצו על הדמות הסודית</p></div>':`<div class="ask"><p class="aq"><span>תפסתם את המתחזה:</span> ${pN(st.imp)}</p><p class="note" style="margin:0;color:#fff">עכשיו המתחזה מנסה לנחש מי הדמות. אם יצליח, הוא מנצח!</p>${H?'<div class="row"><button class="btn sm" data-act="ptynolast">המתחזה ויתר</button></div>':''}</div>`;
+  const role=`<div class="pan"><h2>התפקיד שלך</h2>${g.show?ptyRole(st,im):'<p class="note">מוסתר, כדי שלא יציצו.</p>'}<button class="btn sm" data-act="ptyshow" aria-pressed="${!!g.show}">${g.show?'הסתרה':'הצגה'}</button></div>`;
+  return `<div class="cols"><section class="board"><div class="bar"><span class="grow">🎭 המתחזה</span></div>${noHost}${b}${ptyClues(st)}${grid(st.phase==='last'&&im?'ptylg':'')}</section>${side(role)}</div>${ptyCover(g,st,im)}${st.phase==='end'?ptyImpEnd(g,st):''}`}
+const ptyRole=(st,im)=>im?'<div class="mini hid" style="margin:0 auto 10px">🎭</div><p style="text-align:center;font-weight:800;font-size:22px;margin:0 0 6px">אתם המתחזה!</p><p class="note" style="text-align:center">אתם לא יודעים מי הדמות. הקשיבו לרמזים, ותנו רמז שנשמע אמין.</p>':`<div class="duo">${mini(deck[st.sec])}</div><p style="text-align:center;font-weight:800;font-size:22px;margin:0 0 6px" class="notr">${esc(cname(deck[st.sec]))}</p><p class="note" style="text-align:center">זו הדמות הסודית. רמזו שאתם יודעים, בלי לגלות למתחזה.</p>`;
+function ptyCover(g,st,im){if(g.rv>=2||st.phase==='end')return '';
+  return `<div class="ov" role="dialog" aria-modal="true" aria-labelledby="pr"><div class="dlg" style="text-align:center"><h2 id="pr">${g.rv?'התפקיד שלך':'🤫 התפקיד שלך מוכן'}</h2>${g.rv?ptyRole(st,im):'<p>ודאו שאף אחד לא מציץ במסך שלכם.</p>'}<div class="row" style="justify-content:center"><button class="btn pri big" data-act="ptyrv">${g.rv?'הבנתי':'הצגת התפקיד'}</button></div></div></div>`}
+function ptyClues(st,nm=ptyName){return st.cl.length?`<div class="pan"><h2>💬 הרמזים</h2>${st.cl.map(c=>`<div class="kv"><span class="notr">${esc(nm(c.p))}</span>${c.t?`<b class="notr">${esc(c.t)}</b>`:`<span class="note">${c.sk?'דילוג':'בקול 🗣️'}</span>`}</div>`).join('')}</div>`:''}
+const IMPHOW={guess:'תפסו את המתחזה, אבל הוא ניחש נכון את הדמות!',caught:'תפסו את המתחזה, והוא לא ידע מי הדמות.',wrong:'רוב הקולות הלכו לשחקן הלא נכון.',tie:'ההצבעה נגמרה בתיקו, אז המתחזה ניצל.'};
+function ptyImpBody(st,nm){return `<p>${IMPHOW[st.how]||''}</p><div class="duo"><figure>${mini(deck[st.sec],'good')}<span>הדמות הסודית</span></figure>${st.lg>=0&&st.lg!==st.sec&&deck[st.lg]?`<figure>${mini(deck[st.lg])}<span>המתחזה ניחש</span></figure>`:''}</div><p style="font-size:20px">🎭 <span>המתחזה:</span> <b class="notr">${esc(nm(st.imp))}</b></p>${Object.keys(st.vo).length?`<div style="text-align:start">${Object.entries(st.vo).map(([a,b])=>`<div class="kv"><span class="notr">${esc(nm(a))}</span><span>🗳️ <b class="notr">${esc(nm(b))}</b></span></div>`).join('')}</div>`:''}`}
+const ptyAgain=()=>`<div class="row" style="justify-content:center">${G().role==='h'?'<button class="btn pri" data-act="ptystart" id="againBtn">סיבוב נוסף</button>':'<p class="note" style="width:100%">ממתין שהמארח יתחיל סיבוב נוסף…</p>'}<button class="btn" data-act="quitdlg">יציאה</button></div>`;
+function ptyImpEnd(g,st){const w=ptyWon(g);return `<div class="ov" role="dialog" aria-modal="true" aria-labelledby="rt">${w?confetti():''}<div class="dlg" style="text-align:center"><h2 id="rt">${w?'ניצחת! 🎉':st.win==='imp'?'המתחזה ניצח! 🎭':'המתחזה הפסיד'}</h2>${ptyImpBody(st,ptyName)}${ptyAgain()}</div></div>`}
+/* bingo */
+function ptySizes(st){return `<div class="choice"><h2>גודל הלוח</h2><div class="chips">${[3,4,5].filter(k=>k*k<=deck.length).map(k=>`<button class="cntb" data-act="ptysize" data-k="${k}" aria-pressed="${st.size===k}">${k}×${k}</button>`).join('')}</div></div>`}
+const ptyAutoBar=st=>`<div class="chips" role="group" aria-label="הכרזה אוטומטית"><span>הכרזה אוטומטית:</span>${[[0,'כבוי'],[5,'5 שניות'],[8,'8 שניות'],[12,'12 שניות']].map(([k,n])=>`<button class="cntb" data-act="ptyauto" data-k="${k}" aria-pressed="${st.auto===k}">${n}</button>`).join('')}</div>`;
+function bgView(g,st,side,noHost){const H=g.role==='h',b=bgBoard(st,g.pid),on=new Set(g.mk),last=st.calls[st.calls.length-1],line=bgLine(st.size,i=>on.has(i)),sent=g.mine.r===st.round&&g.mine.bg,done=st.calls.length>=deck.length;
+  const call=deck[last]?`<div class="bcall">${mini(deck[last])}<div><small>הדמות שהוכרזה</small><b class="notr">${esc(cname(deck[last]))}</b></div></div>`:`<p class="aq" style="margin:0">${H?'לחצו "הדמות הבאה" כדי להתחיל':'ממתינים להכרזה הראשונה…'}</p>`;
+  return `<div class="cols"><section class="board"><div class="bar"><span class="grow">🎱 בינגו דמויות</span><span>הוכרזו ${st.calls.length}</span></div>${noHost}<div class="ask">${call}${H&&st.phase==='play'?`<div class="row"><button class="btn sun" data-act="ptycall" ${done?'disabled':''}>📣 הדמות הבאה</button></div>${ptyAutoBar(st)}`:''}</div>
+    <div class="bgrid" style="--n:${st.size}">${b.map((k,i)=>`<button class="bcell${on.has(i)?' on':''}" data-act="ptymk" data-i="${i}" aria-pressed="${on.has(i)}" aria-label="${esc(cname(deck[k]))}"><span class="ph">${face(deck[k])}</span><b>${esc(cname(deck[k]))}</b></button>`).join('')}</div>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri big" id="bgBtn" data-act="ptybingo" ${line&&!sent?'':'disabled'}>${sent?'בודקים…':'🎉 בינגו!'}</button></div></section>
+    ${side(st.calls.length>1?`<div class="pan"><h2>כבר הוכרזו</h2><div class="bhist">${st.calls.slice(0,-1).reverse().map(k=>deck[k]?mini(deck[k]):'').join('')}</div></div>`:'')}</div>${st.phase==='end'?bgEnd(g,st):''}`}
+function bgEnd(g,st){const w=ptyWon(g);return `<div class="ov" role="dialog" aria-modal="true" aria-labelledby="rt">${w?confetti():''}<div class="dlg" style="text-align:center"><h2 id="rt">${w?'בינגו! ניצחת! 🎉':'🎱 בינגו!'}</h2>${w&&st.bw.length<2?'':`<p style="font-size:22px"><span>השלימו שורה:</span> <b class="notr">${st.bw.map(p=>esc(ptyName(p))).join(', ')}</b></p>`}<p class="note">אחרי ${st.calls.length} הכרזות</p>${ptyAgain()}</div></div>`}
+/* big screen */
+function ptyTvUpd(T){const st=T.pst;if(!st)return;const k=st.round+st.phase+st.calls.length+'/'+st.ci;if(k===T.pk)return;const was=T.pk;T.pk=k;if(was==null)return;
+  sfx(st.phase==='end'?'win':'ding');if(T.pty==='bingo'&&st.phase==='play'){const c=deck[st.calls[st.calls.length-1]];if(c)tvSay(cname(c))}}
+function tvSay(t){try{const s=window.speechSynthesis,he=HEB.test(t),v=s.getVoices().find(v=>(he?/^(he|iw)/i:/^en/i).test(v.lang));if(!v)return;s.cancel();const u=new SpeechSynthesisUtterance(t);u.voice=v;u.lang=v.lang;u.rate=.9;s.speak(u)}catch(e){}}
+function ptyTv(T){const st=T.pst||ptySt(),code=T.code.toUpperCase(),nm=p=>T.pp[p]?.name||st.names[p]||'שחקן',on=Object.keys(T.pp),lob=st.phase==='lobby',ids=[...new Set([...(lob?[]:st.order),...on])],t=st.phase==='clue'?st.order[st.ci%st.order.length]:'';
+  const pl=ids.map(p=>`<div class="tvp${p===t?' now':''}"><b><span>${p===t?'▶ ':''}${p==='h'?'👑 ':''}</span><span class="notr" style="font:inherit;color:inherit">${esc(nm(p))}</span></b><span>${T.pp[p]?'בחדר ✓':'מנותק/ת'}</span><em>${st.w[p]||0} 🏆</em></div>`).join('');
+  let mid='',low='',win='';const last=deck[st.calls[st.calls.length-1]];
+  if(lob)mid=`<p>הצטרפו מהטלפון: "הצטרפות לחדר" והקוד</p><div class="code tvc">${code}</div><p class="note">${on.length} שחקנים בחדר · המארח מתחיל את המשחק מהטלפון שלו</p>`;
+  else if(T.pty==='bingo'){mid=last?`<div class="tvcall">${mini(last)}<div class="tvq notr">${esc(cname(last))}</div></div><p class="note">הוכרזו ${st.calls.length} מתוך ${deck.length}</p>`:'<p class="tvturn">🎱 מוכנים? ממתינים להכרזה הראשונה…</p>';
+    low=st.calls.length>1?`<div class="pan" style="margin-top:14px"><h2>כבר הוכרזו</h2><div class="bhist">${st.calls.slice(0,-1).reverse().map(k=>deck[k]?mini(deck[k]):'').join('')}</div></div>`:'';
+    if(st.phase==='end')win=`<h2 id="tvw">🎱 בינגו!</h2><p style="font-size:34px;font-weight:800" class="notr">🏆 ${st.bw.map(p=>esc(nm(p))).join(', ')}</p>`}
+  else{const k=Object.keys(st.vo).length;mid=st.phase==='clue'?`<p class="tvturn"><span>התור לתת רמז:</span></p><div class="tvq notr">${esc(nm(t))}</div>`:st.phase==='pick'?'<p class="tvturn">כולם נתנו רמז! דברו ביניכם: מי נשמע חשוד?</p>':st.phase==='vote'?`<p class="tvturn">🗳️ מצביעים: מי המתחזה?</p><div class="tvq">${k} / ${st.order.length}</div>`:st.phase==='last'?`<p class="tvturn"><span>תפסתם את המתחזה:</span></p><div class="tvq notr">${esc(nm(st.imp))}</div><p class="note">עכשיו המתחזה מנסה לנחש מי הדמות. אם יצליח, הוא מנצח!</p>`:'<p class="tvturn">🎭 הסיבוב נגמר</p>';
+    low=ptyClues(st,nm)+`<section class="board" style="margin-top:14px"><div class="bar"><span class="grow">הדמויות במשחק</span><span>${deck.length}</span></div><div class="grid">${deck.map(c=>cardBtn(c,false,'',true)).join('')}</div></section>`;
+    if(st.phase==='end'&&deck[st.sec])win=`<h2 id="tvw">${st.win==='imp'?'המתחזה ניצח! 🎭':'תפסתם את המתחזה! 🎉'}</h2>${ptyImpBody(st,nm)}`}
+  return `<div class="tvw"><div class="bar"><h2 class="grow" style="margin:0;font-size:28px">${PTY[T.pty].e} ${PTY[T.pty].n}</h2><span class="pill" style="--c:#1f9d55">חדר <span dir="ltr">${code}</span></span><button class="btn sm" data-act="tvfs">⛶ מסך מלא</button><button class="btn sm" data-act="tvquit">יציאה</button></div>
+  <div class="tvtop"><div class="tvbig">${mid}</div><div class="pan"><h2>שחקנים</h2>${pl||'<p class="note">עוד אין שחקנים</p>'}</div></div>${low}</div>${win?`<div class="ov" role="dialog" aria-modal="true" aria-labelledby="tvw">${confetti()}<div class="dlg" style="text-align:center">${win}<p class="note">ממתינים שהמארח יתחיל סיבוב נוסף…</p></div></div>`:''}`}
+const PTY_ACTS={
+  hostimp(){const b=board(S.open);if(!b||b.cards.length<4)return;ls.set('gw-name',S.me);ptyHostRoom(b,'imp')},
+  hostbingo(){const b=board(S.open);if(!b||b.cards.length<9)return;ls.set('gw-name',S.me);ptyHostRoom(b,'bingo')},
+  ptystart(){ptyStart()},ptyredlg(){dlg={k:'ptyre'};render()},ptycall(){ptyCall()},
+  ptyrv(){const g=G();g.rv=(g.rv||0)+1;saveState();render()},ptyshow(){const g=G();g.show=!g.show;saveState();render()},
+  ptyclue(){const g=G(),el=document.getElementById('pclue'),t=(el?.value||'').trim().slice(0,60),st=g.st;if(!t){el?.focus();return}
+    const c=st.imp!==g.pid&&deck[st.sec];if(c&&cname(c).length>1&&t.toLowerCase().includes(cname(c).toLowerCase())){toast('אסור לכתוב את שם הדמות!');return}g.draft='';ptyDo({ci:st.ci,ct:t})},
+  ptysaid(){const g=G();g.draft='';ptyDo({ci:g.st.ci,ct:''})},
+  ptyskip(){const g=G(),st=g.st;if(g.role!=='h'||st.phase!=='clue')return;ptyClue(st,st.order[st.ci%st.order.length],'',1);ptyPut();onPty()},
+  ptymore(){const g=G();if(g.role!=='h'||g.st.phase!=='pick')return;g.st.phase='clue';ptyPut();onPty()},
+  ptyvote(){const g=G();if(g.role!=='h'||g.st.phase!=='pick')return;g.st.phase='vote';ptyPut();onPty()},
+  ptyv(el){const g=G();if(g.st.phase==='vote'&&!g.mine.vo)ptyDo({vo:el.dataset.id})},
+  ptytally(){const g=G();if(g.role!=='h'||g.st.phase!=='vote')return;ptyTally(g.st);ptyPut();onPty()},
+  ptynolast(){const g=G();if(g.role!=='h'||g.st.phase!=='last')return;ptyEnd(g.st,'crew','caught');ptyPut();onPty()},
+  ptylg(el){dlg={k:'ptylg',id:el.dataset.id};render()},
+  ptylgok(){const g=G(),k=deck.findIndex(c=>c.id===dlg?.id);dlg=null;if(k>=0&&g.st.phase==='last')ptyDo({lg:k});render()},
+  ptysize(el){const g=G();if(g.role!=='h')return;g.st.size=+el.dataset.k;ptyPut();onPty()},
+  ptyauto(el){const g=G();if(g.role!=='h')return;g.st.auto=+el.dataset.k;PR.called=Date.now();ptyPut();onPty()},
+  ptymk(el){const g=G(),st=g.st,i=+el.dataset.i;if(st.phase!=='play'||g.mk.includes(i))return;if(!st.calls.includes(bgBoard(st,g.pid)[i])){toast('הדמות הזו עוד לא הוכרזה');return}
+    g.mk.push(i);el.classList.add('on');el.setAttribute('aria-pressed',true);sfx('ding');const b=document.getElementById('bgBtn');if(b)b.disabled=!bgLine(st.size,k=>g.mk.includes(k));saveState()},
+  ptybingo(){const g=G(),st=g.st;if(st.phase!=='play'||!bgLine(st.size,k=>g.mk.includes(k)))return;ptyDo({bg:true});render()}
+};
 
 /* ---------- actions ---------- */
 const newPP=()=>({secret:null,down:[],hist:[],notes:'',q:0,wins:0,show:false});
@@ -1935,7 +2139,7 @@ const A={
     S.pendingTour={code:T.code,rid:M.r+'-'+M.i,me:T.pid,opp:M.opp};if(!S.me){S.me=T.name||'';ls.set('gw-name',S.me)}
     if(M.host)hostRoom({id:'tour',name:T.deckName||'טורניר',cards:TR.deck},code);else joinRoom(code)},
   host(){const b=board(S.open);if(!b||b.cards.length<4)return;ls.set('gw-name',S.me);hostRoom(b)},
-  retry(){const g=G();if(g.kind==='grp'){g.err='';if(g.role==='h'&&!deck.length){goHome();return}grpLeave();grpResume();return}g.err='';render();if(g.role==='h'){if(g.phase==='room')resumeHost();else hostRoom(board(g.boardId))}else{leaveRoom();resumeGuest()}},
+  retry(){const g=G();if(g.kind==='pty'){if(g.role==='h'&&!deck.length){goHome();return}ptyLeave();ptyResume();return}if(g.kind==='grp'){g.err='';if(g.role==='h'&&!deck.length){goHome();return}grpLeave();grpResume();return}g.err='';render();if(g.role==='h'){if(g.phase==='room')resumeHost();else hostRoom(board(g.boardId))}else{leaveRoom();resumeGuest()}},
   quitdlg(){dlg={k:'quit'};render()},
   quit(){goHome()},
   invite(){}, // the link itself opens WhatsApp
@@ -1947,7 +2151,7 @@ const A={
   seenNet(){S.reveal=false;saveState();render()},
   flip(el){const id=el.dataset.id,P=cur();if(G().guessing){dlg={k:'guess',id};render();return}
     P.down=P.down.includes(id)?P.down.filter(x=>x!==id):[...P.down,id];P.hist.push(id);sync()},
-  undo(){const P=cur(),h=P.hist.pop();if(h==null)return;if(typeof h==='object')P.down=h.all;else P.down=P.down.includes(h)?P.down.filter(x=>x!==h):[...P.down,h];sync()},
+  undo(){const P=cur(),h=P.hist?.pop();if(h==null)return;if(typeof h==='object')P.down=[...new Set([...P.down,...h.all])];else P.down=P.down.includes(h)?P.down.filter(x=>x!==h):[...P.down,h];sync()},
   flipall(){const P=cur();if(!P.down.length)return;P.hist.push({all:[...P.down]});P.down=[];sync()},
   guess(){const g=G();if(g.kind==='net'&&!g.guessing&&((!myTurn()&&!g.lastc)||g.guess))return;if(g.kind==='grp'&&!g.guessing&&(!grpMyTurn()||g.guess))return;if(g.kind==='ai'&&!g.guessing&&(g.busy||g.result||(g.ai==='bot'&&g.turn!=='me')))return;g.guessing=!g.guessing;render()},
   doguess(){const g=G(),id=dlg.id;if(g.kind==='pass'){finishPass(id);return}if(g.kind==='grp'){grpGuess(id);return}if(g.kind==='ai'){aiGuess(id);return}
@@ -2074,7 +2278,7 @@ const A={
   accinv(el){const x=AUTH.inv.find(i=>i.id===el.dataset.id);if(!x)return;try{fs.doc(`users/${AU.uid}/inv/${x.id}`).delete().catch(()=>{})}catch(e){}AUTH.inv=AUTH.inv.filter(i=>i!==x);ls.set('gw-name',S.me);if(S.g)goHome();joinRoom(x.code)},
   delinv(el){try{fs.doc(`users/${AU.uid}/inv/${el.dataset.id}`).delete().catch(()=>{})}catch(e){}AUTH.inv=AUTH.inv.filter(i=>i.id!==el.dataset.id);render()},
   cnt(el){S.cnt=+el.dataset.n||0;saveState();render()},
-  ...PLAY_ACTS,
+  ...PLAY_ACTS,...PTY_ACTS,
   pk(el){const b=board(S.open);if(!b)return;S.pick=S.pick||{};const ids=new Set(pickIds(b)),id=el.dataset.id;if(ids.has(id))ids.delete(id);else ids.add(id);S.pick[b.id]=[...ids];el.setAttribute('aria-pressed',ids.has(id));const nt=document.getElementById('pkn');if(nt)nt.textContent=pickNote(b);saveState()},
   pkall(){const b=board(S.open);if(!b)return;S.pick=S.pick||{};S.pick[b.id]=b.cards.map(c=>c.id);saveState();render()},
   pknone(){const b=board(S.open);if(!b)return;S.pick=S.pick||{};S.pick[b.id]=[];saveState();render()},
@@ -2082,7 +2286,7 @@ const A={
   dethint(){const g=G();if(!g||g.ai!=='det'||g.result||g.loading)return;if(g.hints<detHints(g).length){g.hints++;sfx('ding');saveState();render()}},
   lb(el){S.lb=el.dataset.k;render()},
   qinv(el){if(!AU)return;const g=G();
-    if(g&&(g.kind==='net'||g.kind==='grp')&&g.role==='h'&&g.code){A.invf(el);return}
+    if(g&&(g.kind==='net'||g.kind==='grp'||g.kind==='pty')&&g.role==='h'&&g.code){A.invf(el);return}
     S.qinv=el.dataset.id;const b=board(S.open);
     if(b&&b.cards.length>=4&&!g){ls.set('gw-name',S.me);hostRoom(b);return}
     if(g){toast('אפשר להזמין אחרי שהמשחק הזה נגמר');S.qinv=null;return}
@@ -2133,12 +2337,12 @@ app.addEventListener('input',e=>{const el=e.target;
   else if(el.dataset.me){S.me=el.value;ls.set('gw-name',S.me);saveState();if(ME){ME.name=S.me.trim().slice(0,24)||ME.name;profSave()}}
   else if(el.id==='aemail')AUTH.em=el.value;else if(el.id==='apass')AUTH.pw=el.value;else if(el.id==='aname')AUTH.nm=el.value;else if(el.id==='tchat'){G().cdraft=el.value}
   else if(el.id==='notes'){cur().notes=el.value;saveState()}
-  else if(el.id==='askq'){G().draft=el.value}
+  else if(el.id==='askq'||el.id==='pclue'){G().draft=el.value}
   else if(el.id==='recq'){S.rq=el.value;const rb=document.getElementById('recbody');if(rb)rb.innerHTML=recBody()}
   else if(el.id==='pkq'){S.pkq=el.value;const q=el.value.trim().toLowerCase();document.querySelectorAll('.pk').forEach(x=>x.hidden=!!q&&!x.dataset.n.includes(q))}
   else if(el.id==='mixname'){if(dlg?.k==='mix')dlg.name=el.value}
   else if(el.id==='jcode'||el.id==='rcode'||el.id==='fcode'||el.id==='tvcode'){el.value=el.value.replace(/[^a-zA-Z0-9]/g,'').toUpperCase()}});
-app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tchat'){e.preventDefault();A.tsend()}if(e.key==='Enter'&&e.target.id==='apass')A[AUTH.tab==='up'?'signup':'signin']();if(e.key==='Enter'&&e.target.id==='fcode')A.addfr();if(e.key==='Enter'&&(e.target.id==='jcode'||e.target.id==='jname'))A.dojoin();if(e.key==='Enter'&&e.target.id==='rcode')A.dorecv();if(e.key==='Enter'&&e.target.id==='tvcode')A.dotv();if(e.key==='Enter'&&e.target.id==='askq'){e.preventDefault();A.ask()}});
+app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tchat'){e.preventDefault();A.tsend()}if(e.key==='Enter'&&e.target.id==='apass')A[AUTH.tab==='up'?'signup':'signin']();if(e.key==='Enter'&&e.target.id==='fcode')A.addfr();if(e.key==='Enter'&&(e.target.id==='jcode'||e.target.id==='jname'))A.dojoin();if(e.key==='Enter'&&e.target.id==='rcode')A.dorecv();if(e.key==='Enter'&&e.target.id==='tvcode')A.dotv();if(e.key==='Enter'&&e.target.id==='pclue'){e.preventDefault();A.ptyclue()}if(e.key==='Enter'&&e.target.id==='askq'){e.preventDefault();A.ask()}});
 files.addEventListener('change',()=>addFiles(files.files));
 const jfile=document.getElementById('jfile');
 jfile.addEventListener('change',()=>importFiles(jfile.files));
@@ -2171,6 +2375,7 @@ async function start(d){
     if(g.kind==='pass'){const b=board(g.boardId);if(b&&b.cards.length>=4)deck=deckOf(b,g);else{S.g=null;S.view='home'}}
     else if(g.kind==='ai'){g.busy='';g.err='';if(g.ai==='daily'){setTimeout(dailyStart)}else{const b=board(g.boardId);if(b&&b.cards.length>=4){deck=deckOf(b,g);if(g.ai==='det'&&g.clues==null&&FB_CONFIG&&!g.result)setTimeout(()=>detLoad(g));setTimeout(()=>{const x=G();if(x!==g||x.result)return;if(g.ai==='aki'&&!g.inq&&!g.intro&&!g.giveup)akiNext();else if(g.ai==='bot'&&g.turn==='bot'&&!g.inq)botTurn()})}else{S.g=null;S.view='home'}}}
     else if(g.kind==='grp'){g.err='';if(g.role==='h'){const b=board(g.boardId);if(g.phase==='room'&&b){deck=deckOf(b,g);grpResume()}else{S.g=null;S.view='home'}}else{deck=[];grpResume()}}
+    else if(g.kind==='pty'){g.err='';if(g.role==='h'){const b=board(g.boardId);if(g.phase==='room'&&b){deck=deckOf(b,g);ptyResume()}else{S.g=null;S.view='home'}}else{deck=[];ptyResume()}}
     else if(g.kind==='head'){const b=board(g.boardId);if(b&&b.cards.length>=4){deck=deckOf(b,g);if(g.stage==='play'&&Date.now()>=g.end)g.stage='end';if(g.stage==='count')g.stage='ready'}else{S.g=null;S.view='home'}}
     else if(g.kind==='net'){g.err='';if(g.role==='h'){if(g.phase==='room')resumeHost();else{S.g=null;S.view='home'}}else resumeGuest()}
   }else{S.g=null;if(S.view==='game')S.view='home'}
@@ -2181,7 +2386,7 @@ async function start(d){
   window.claude?.hot?.snapshot?.(()=>S);
   render();
   const jq=(new URLSearchParams(location.search).get('join')||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  if(jq.length===5){history.replaceState(null,'',location.pathname);if(!(S.g&&S.g.kind==='net'&&S.g.code===jq)){if(S.g)goHome();dlg={k:'join',code:jq.toUpperCase(),inv:1};render();document.getElementById('jname')?.focus()}}
+  if(jq.length===5){history.replaceState(null,'',location.pathname);if(!(S.g&&(S.g.kind==='net'||S.g.kind==='pty')&&S.g.code===jq)){if(S.g)goHome();dlg={k:'join',code:jq.toUpperCase(),inv:1};render();document.getElementById('jname')?.focus()}}
 }
 /* ---------- English: translates the page text after it is drawn (card names stay as they are) ---------- */
 const LANG=(()=>{try{return localStorage.getItem('gw-lang')==='en'?'en':'he'}catch(e){return 'he'}})();
@@ -2232,13 +2437,30 @@ const ENP=[[/^נשארו (\d+)$/,'$1 left'],[/^בחבילה (\d+) דמויות\.
   [/^שאלתם: "(.+)" והמחשב ענה$/,'You asked: "$1" and the computer answered'],[/^נשארו (\d+) קלפים\. אפשר לשאול עוד שאלה, או לנסות לנחש\. במשחק אמיתי ניחוש שגוי מפסיד!$/,'$1 cards left. Ask another question or try a guess. In a real game a wrong guess loses!'],
   [/^(.+) ניצח\/ה!$/,'$1 wins!'],[/^התור של (.+)$/,'$1\'s turn'],[/^(.+), הדמות הסודית שלך היא$/,'$1, your secret character is'],[/^(.+), שתי הדמויות הסודיות שלך הן$/,'$1, your two secret characters are'],[/^העבירו את המכשיר אל (.+)$/,'Pass the device to $1'],[/^חדר (\S+)$/,'Room $1'],[/^(\d+) שניות$/,'$1 seconds'],[/^(\d+) דקות$/,'$1 minutes'],[/^⏱️ (\d+) דקות$/,'⏱️ $1 min'],[/^⏱️ דקה$/,'⏱️ 1 min'],[/^⏱️ הזמן של (.+) נגמר, התור עובר$/,'⏱️ $1\'s time is up, the turn passes'],[/^🔀 החבילה מוכנה, עם (\d+) קלפים$/,'🔀 The pack is ready, with $1 cards'],[/^🔀 החבילה מוכנה! הוגרלו (\d+) מתוך (\d+) קלפים$/,'🔀 The pack is ready! $1 of $2 cards picked at random'],
   [/^👯 מצאת (\d) מתוך 2 הדמויות של (.+?)(: .*)?$/,(m,a,b,c)=>`👯 You found ${a} of ${b}'s 2 characters${c||''}`],[/^🎯 נכון! (.+) היא אחת הדמויות\. נשארה עוד אחת$/,'🎯 Right! $1 is one of the characters. One more to go']];
+/* English for the party rooms */
+Object.assign(EN,{'נינג\'גו - 100':'Ninjago - 100','ממתין שהמארח יתחיל סיבוב נוסף…':'Waiting for the host to start another round…','החבילה של החדר':'The room\'s pack','שמירת החבילה אצלי':'Save the pack','ניצחת':'You won','המתחזה':'The impostor','בינגו דמויות':'Character bingo','כולם יודעים מי הדמות, חוץ משחקן אחד. 4 שחקנים ומעלה':'Everyone knows the character except one player. 4 or more players','לכל אחד לוח אחר, והמסך הגדול מכריז':'Everyone has a different board and the big screen calls',
+'כולם מקבלים את אותה דמות סודית, חוץ משחקן אחד: המתחזה.':'Everyone gets the same secret character, except one player: the impostor.','כל אחד בתורו אומר רמז קצר על הדמות. לא לגלות יותר מדי!':'Take turns giving a short clue about the character. Don\'t give away too much!','מצביעים מי המתחזה. אם תפסתם אותו, יש לו עוד ניחוש אחד: מי הדמות?':'Vote for the impostor. If you catch them, they get one last guess: who is the character?',
+'כל שחקן מקבל בטלפון לוח אחר של דמויות.':'Every player gets a different board of characters on their phone.','המארח מכריז דמות אחרי דמות. אפשר להציג אותן על מסך גדול.':'The host calls one character after another. You can show them on a big screen.','הדמות אצלכם בלוח? לחצו עליה. שורה, טור או אלכסון מלא = בינגו!':'Is the character on your board? Tap it. A full row, column or diagonal = bingo!',
+'מתאים ל-4 עד 16 שחקנים.':'For 4 to 16 players.','מתאים ל-2 עד 16 שחקנים.':'For 2 to 16 players.','לבינגו צריך חבילה עם לפחות 9 דמויות.':'Bingo needs a pack with at least 9 characters.','במתחזה צריך לפחות 4 שחקנים':'The impostor needs at least 4 players','צריך לפחות 2 שחקנים':'You need at least 2 players',
+'📺 למסך גדול: פותחים את האתר בטלוויזיה או במחשב, לוחצים "מסך גדול" ומקלידים את הקוד.':'📺 For a big screen: open the site on a TV or computer, click "Big screen" and type the code.','מחוברים לחדר של המארח.':'Connected to the host\'s room.','(אני)':'(me)','(מנותק/ת)':'(disconnected)',
+'בחדר הזה כבר יש 16 שחקנים.':'This room already has 16 players.','החדר מלא':'The room is full','המארח לא נמצא':'Host not found','המארח לא מחובר כרגע. בקשו ממנו לפתוח את המשחק ונסו שוב.':'The host is not connected right now. Ask them to open the game and try again.','ניסיון חוזר':'Try again','חזרה לבית':'Back home','העלאת הלוח נכשלה':'Uploading the board failed','לא הצלחנו להתחבר':'Could not connect','מכין את החדר…':'Preparing the room…','מוריד את הלוח מהמארח…':'Downloading the board from the host…','מצטרף לחדר':'Joining room',
+'המארח מנותק כרגע. ממתינים שיחזור…':'The host is disconnected. Waiting for them to come back…','ממתינים לשחקנים. צריך לפחות 4.':'Waiting for players. You need at least 4.','ממתינים לשחקנים. צריך לפחות 2.':'Waiting for players. You need at least 2.','מוכנים! אפשר להתחיל, או לחכות לעוד שחקנים.':'Ready! Start now, or wait for more players.','אתם בפנים! ממתין שהמארח יתחיל את המשחק…':'You\'re in! Waiting for the host to start the game…','המשחק כבר התחיל — תצטרפו בסיבוב הבא':'The game has already started. You will join next round',
+'סיבוב חדש':'New round','להתחיל סיבוב חדש?':'Start a new round?','הסיבוב הנוכחי יסתיים בלי ניקוד.':'The current round will end with no points.','כן, סיבוב חדש':'Yes, new round',
+'התור שלך! תנו רמז קצר':'Your turn! Give a short clue','המציאו משהו שנשמע אמין…':'Make up something believable…','מילה או שתיים על הדמות':'A word or two about the character','אמרתי בקול':'I said it out loud','התור לתת רמז:':'Giving a clue now:','דילוג על השחקן הזה':'Skip this player','כולם נתנו רמז! דברו ביניכם: מי נשמע חשוד?':'Everyone gave a clue! Talk it over: who sounds suspicious?','מצביעים!':'Vote!','עוד סבב רמזים':'Another round of clues','המארח בוחר: עוד סבב רמזים או הצבעה.':'The host chooses: more clues or a vote.',
+'הצבעת:':'You voted for:','מי המתחזה? לחצו על שם':'Who is the impostor? Tap a name','סיום ההצבעה עכשיו':'End the vote now','תפסו אותך! 😱 ניחוש אחרון: לחצו על הדמות הסודית':'They caught you! 😱 Last guess: tap the secret character','תפסתם את המתחזה:':'You caught the impostor:','עכשיו המתחזה מנסה לנחש מי הדמות. אם יצליח, הוא מנצח!':'Now the impostor tries to guess the character. If they get it, they win!','המתחזה ויתר':'The impostor gave up',
+'התפקיד שלך':'Your role','התפקיד שלך מוכן':'Your role is ready','מוסתר, כדי שלא יציצו.':'Hidden, so nobody can peek.','ודאו שאף אחד לא מציץ במסך שלכם.':'Make sure nobody is looking at your screen.','הצגת התפקיד':'Show my role','אתם המתחזה!':'You are the impostor!','אתם לא יודעים מי הדמות. הקשיבו לרמזים, ותנו רמז שנשמע אמין.':'You don\'t know the character. Listen to the clues and give a believable one.','זו הדמות הסודית. רמזו שאתם יודעים, בלי לגלות למתחזה.':'This is the secret character. Hint that you know it, without telling the impostor.',
+'הרמזים':'The clues','דילוג':'Skipped','בקול':'Out loud','תפסו את המתחזה, אבל הוא ניחש נכון את הדמות!':'The impostor was caught, but guessed the character!','תפסו את המתחזה, והוא לא ידע מי הדמות.':'The impostor was caught and did not know the character.','רוב הקולות הלכו לשחקן הלא נכון.':'Most votes went to the wrong player.','ההצבעה נגמרה בתיקו, אז המתחזה ניצל.':'The vote was a tie, so the impostor got away.',
+'המתחזה ניחש':'The impostor guessed','המתחזה:':'The impostor:','המתחזה ניצח!':'The impostor won!','המתחזה הפסיד':'The impostor lost','זו הדמות הסודית?':'Is this the secret character?','אסור לכתוב את שם הדמות!':'You can\'t write the character\'s name!','תפסתם את המתחזה!':'You caught the impostor!','מצביעים: מי המתחזה?':'Voting: who is the impostor?','הסיבוב נגמר':'The round is over',
+'גודל הלוח':'Board size','הכרזה אוטומטית':'Automatic calling','הכרזה אוטומטית:':'Automatic calling:','כבוי':'Off','הדמות שהוכרזה':'Called now','לחצו "הדמות הבאה" כדי להתחיל':'Click "Next character" to start','הדמות הבאה':'Next character','ממתינים להכרזה הראשונה…':'Waiting for the first call…','מוכנים? ממתינים להכרזה הראשונה…':'Ready? Waiting for the first call…','בינגו!':'Bingo!','בודקים…':'Checking…','כבר הוכרזו':'Already called','הדמות הזו עוד לא הוכרזה':'This character hasn\'t been called yet','בינגו! ניצחת!':'Bingo! You won!','השלימו שורה:':'Completed a line:',
+'מציגים את המשחק על טלוויזיה או מחשב. השחקנים משחקים מהטלפונים שלהם.':'Show the game on a TV or computer. The players play on their phones.','בטלפון: פותחים חבילה ← "בחירת משחק" ← "מסיבה במסך גדול", "בינגו דמויות" או "המתחזה".':'On the phone: open a pack → "Choose a game" → "Big-screen party", "Character bingo" or "The impostor".'});
+ENP.unshift([/^שמרו את "(.+)" במכשיר שלכם כדי לשחק בה גם אחר כך\.$/,'Save "$1" on your device to play it later too.'],[/^הצביעו (\d+) מתוך (\d+)$/,'$1 of $2 voted'],[/^הוכרזו (\d+)$/,'$1 called'],[/^הוכרזו (\d+) מתוך (\d+)$/,'$1 of $2 called'],[/^אחרי (\d+) הכרזות$/,'After $1 calls'],[/^(\d+) שחקנים בחדר · $/,'$1 players in the room · '],[/^(\d+) שחקנים בחדר ·$/,'$1 players in the room ·'],[/^חדר$/,'Room'],[/^מצטרף לחדר$/,'Joining room']);
 const ENK=Object.keys(EN).filter(k=>k.length>=8).sort((a,b)=>b.length-a.length);
 const HEB=/[\u0590-\u05FF]/;
 function trS(s){if(!s||!HEB.test(s))return s;const m=s.match(/^(\s*)([\s\S]*?)(\s*)$/),core=m[2];let r=trCore(core);return r==null?s:m[1]+r+m[3]}
 function trCore(c){if(EN[c]!=null)return EN[c];const c0=c;c=c.replace(/שחקן (\d)/g,'Player $1');if(!HEB.test(c))return c;if(EN[c]!=null)return EN[c];for(const [re,to] of ENP)if(re.test(c))return c.replace(re,to);
   const p=c.match(/^([^\u0590-\u05FF]*?)([\u0590-\u05FF][\s\S]*?)([^\u0590-\u05FF]*)$/);if(p){const x=p[2]+p[3];if(EN[x]!=null)return p[1]+EN[x];if(EN[p[2]]!=null)return p[1]+EN[p[2]]+p[3];for(const [re,to] of ENP)if(re.test(p[2]))return p[1]+p[2].replace(re,to)+p[3]}
   let o=c,hit=c!==c0;for(const k of ENK)if(o.includes(k)){o=o.split(k).join(EN[k]);hit=true}return hit?o:null}
-const NOTR='.card,.pk,.mini,.mixr span:first-child,textarea,input,script,style';
+const NOTR='.card,.pk,.mini,.bcell,.notr,.mixr span:first-child,textarea,input,script,style';
 function trNode(n){if(n.nodeType===3){const p=n.parentElement;if(!p||p.closest(NOTR))return;const v=trS(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;return}
   if(n.nodeType!==1||n.matches?.('script,style'))return;for(const a of ['placeholder','title','aria-label'])if(n.hasAttribute?.(a)&&!n.closest('.card,.pk')){const v=n.getAttribute(a),t=trS(v);if(t!==v)n.setAttribute(a,t)}
   if(n.closest?.(NOTR)&&!n.matches('input,textarea'))return;for(const c of n.childNodes)trNode(c)}
